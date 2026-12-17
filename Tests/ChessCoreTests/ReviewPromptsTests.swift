@@ -74,7 +74,7 @@ import Testing
         #expect(practise == ["Check loose pieces.", "Castle early.", "Count attackers."])
     }
 
-    static let opera = "1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#"
+    nonisolated static let opera = "1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#"
 
     /// A review with flat evaluations (every move "best"), with `book` book plies.
     static func flatReview(_ game: Game, book: Int) -> GameReview {
@@ -111,8 +111,13 @@ import Testing
         #expect(card.text.contains("4...Bxf3 (Black, you): the bishop on g4 takes the knight on f3."))
         #expect(card.text.contains("5.Qxf3 (White, your opponent)"))
         #expect(card.text.contains("Idea: takes back (recaptures)"))
-        #expect(card.text.contains("\n3...Bg4: <comment>"))
-        #expect(card.text.contains("OVERVIEW:"))
+        #expect(card.text.contains("Answer with JSON only: {\"overview\""))
+        #expect(card.text.contains("\"move\": \"3...Bg4\""))
+        // The first part names the opening the app found.
+        let first = ReviewPrompts.chapterCard(ch[0], review: review, game: game, side: .black, level: .beginner,
+                                              opening: Openings.Opening(eco: "C41", name: "Philidor Defense"))
+        #expect(first.text.contains("The opening is the Philidor Defense (ECO C41)."))
+        #expect(first.text.contains("{\"opening\""))
         let last = ReviewPrompts.chapterCard(ch.last!, review: review, game: game, side: .black, level: .beginner)
         #expect(last.text.contains("The game ended here: White won by checkmate."))
         #expect(last.text.contains("Idea: checkmate"))

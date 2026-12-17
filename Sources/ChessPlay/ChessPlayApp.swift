@@ -41,10 +41,10 @@ struct ChessPlayApp: App {
                 // Disabled on Home so arrow keys still work in its FEN/PGN box.
                 Button("Previous Move") { controller.stepBack() }
                     .keyboardShortcut(.leftArrow, modifiers: [])
-                    .disabled(controller.showHome || controller.shownPly == 0)
+                    .disabled(controller.showHome || (controller.lineView == nil && controller.shownPly == 0))
                 Button("Next Move") { controller.stepForward() }
                     .keyboardShortcut(.rightArrow, modifiers: [])
-                    .disabled(controller.showHome || !controller.isBrowsing)
+                    .disabled(controller.showHome || (controller.lineView == nil && !controller.isBrowsing))
                 Divider()
                 Button("Start Position") { controller.goToStart() }
                     .keyboardShortcut(.upArrow, modifiers: [])
@@ -99,12 +99,30 @@ struct ContentView: View {
         if controller.showHome {
             HomeView(controller: controller)
         } else {
-            HSplitView {
+            BoardSplit {
                 BoardPanel(controller: controller)
-                    .frame(minWidth: 560, idealWidth: 860)
                     .background(Color(nsColor: .textBackgroundColor))
+            } side: {
                 SidePanel(controller: controller)
-                    .frame(minWidth: 260, idealWidth: 340, maxWidth: 520)
+            }
+        }
+    }
+}
+
+/// Board on the left (75 % of the window), side panel on the right (25 %, at least 260 points).
+struct BoardSplit<Main: View, Side: View>: View {
+    @ViewBuilder var main: Main
+    @ViewBuilder var side: Side
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                main
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                side
+                    .frame(width: max(260, geo.size.width * 0.25))
+                    .frame(maxHeight: .infinity)
             }
         }
     }

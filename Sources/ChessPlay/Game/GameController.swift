@@ -109,12 +109,26 @@ final class GameController: ObservableObject {
     }
 
     func goTo(ply: Int) {
+        lineView = nil
         let target = min(max(0, ply), game.moves.count)
         guard target != shownPly else { return }
         viewPly = target == game.moves.count ? nil : target
     }
-    func stepBack() { goTo(ply: shownPly - 1) }
-    func stepForward() { goTo(ply: shownPly + 1) }
+    func stepBack() {
+        if let lv = lineView { lineView?.index = max(0, lv.index - 1); return }
+        goTo(ply: shownPly - 1)
+    }
+    func stepForward() {
+        if let lv = lineView { lineView?.index = min(lv.line.moves.count, lv.index + 1); return }
+        goTo(ply: shownPly + 1)
+    }
+
+    // MARK: Lines from the review
+
+    /// A line from the AI review, shown on the main board in place of the game.
+    @Published var lineView: LineViewState?
+    func showLine(_ v: LineViewState) { lineView = v }
+    func closeLine() { lineView = nil }
     func goToStart() { goTo(ply: 0) }
     func goToEnd() { goTo(ply: game.moves.count) }
 
@@ -155,9 +169,9 @@ final class GameController: ObservableObject {
     }
 
     init() {
-        followWriter = writer.$writingPly.sink { [weak self] ply in
-            if let ply { self?.goTo(ply: ply + 1) }
-        }
+        // Read the opening names in the background, so the first review doesn't wait for them.
+        Task.detached(priority: .utility) { _ = OpeningNames.all.count }
+        writerSubscription = writer.$writingPly.sink { [weak self] ply in self?.writerMoved(to: ply) }
         resetIDs()
         startEngine()
     }
@@ -267,7 +281,28 @@ final class GameController: ObservableObject {
     /// Writes the AI's explanation of the review.
     let writer = ReviewWriter()
     /// Keeps the board on the move the AI is writing about.
-    private var followWriter: AnyCancellable?
+    private var writerSubscription: AnyCancellable?
+    /// The move the board last followed the AI to. The board keeps following while it's still
+    /// shown there; once you go to another move, it stays where you are.
+    private var followedPly: Int?
+    /// The board is on the move the AI is writing about.
+    var isFollowingWriter: Bool {
+        guard let p = writer.writingPly else { return false }
+        return lineView == nil && shownPly == p + 1
+    }
+
+    private func writerMoved(to ply: Int?) {
+        guard let ply else { followedPly = nil; return }
+        let stillThere = followedPly.map { shownPly == $0 + 1 && lineView == nil } ?? true
+        if stillThere { followedPly = ply; goTo(ply: ply + 1) }
+    }
+
+    /// Back to the move the AI is writing about, and keep following it.
+    func followWriter() {
+        guard let p = writer.writingPly else { return }
+        followedPly = p
+        goTo(ply: p + 1)
+    }
     private var reviewTask: Task<Void, Never>?
 
     /// The review, only while it belongs to the game on the board (a take-back changes the game).

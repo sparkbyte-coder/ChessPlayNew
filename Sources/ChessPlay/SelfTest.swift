@@ -129,22 +129,38 @@ enum SelfTest {
             // CHESSPLAY_REVIEW_WALK_ERROR=n: write only the in-depth note for your n-th error (1-based), quickly.
             if let n = ProcessInfo.processInfo.environment["CHESSPLAY_REVIEW_WALK_ERROR"].flatMap(Int.init),
                let m = r.moves.filter({ $0.side == c.reviewSide && $0.verdict.isError })[safe: n - 1] {
-                let ec = ReviewPrompts.errorCard(m, game: c.game, side: c.reviewSide, level: level)
+                let ec = ReviewPrompts.errorCard(m, review: r, game: c.game, side: c.reviewSide, level: level)
                 print("--- error card ---\n\(ec.text)\n---")
                 let t = Date()
                 var text = ""
                 if let (client, model) = try? await ReviewWriter.server() {
                     do {
                         for try await e in client.chat(model: model, system: ReviewPrompts.walkSystem(level: level), user: ec.text,
-                                                        maxTokens: ReviewPrompts.errorMaxTokens(level), thinking: false) {
+                                                        maxTokens: ReviewPrompts.errorMaxTokens(level, turning: ReviewPrompts.isTurningPoint(m)), thinking: false,
+                                                        schema: ReviewPrompts.errorSchema(board: ReviewPrompts.isTurningPoint(m))) {
                             if case .text(let piece) = e { text += piece }
                         }
                     } catch { print("AI error: \(error)") }
                 }
-                let note = ReviewPrompts.parseErrorNote(text)
-                print(String(format: "[%@, %.0f s] %@", ReviewPrompts.label(m.ply, c.game), Date().timeIntervalSince(t), note))
-                let u = ReviewPrompts.unknownMoves(in: note, allowed: ec.moves)
+                print(String(format: "--- raw answer (%.0f s) ---\n%@", Date().timeIntervalSince(t), text))
+                let a = ReviewPrompts.parseErrorJSON(text, move: m, game: c.game, level: level)
+                print("board: \(a?.board.map { "\($0.show) arrows \($0.arrows.map { Square.name($0.from) + Square.name($0.to) }) marks \($0.highlights.map(Square.name))" } ?? "none")")
+                let u = ReviewPrompts.unknownMoves(in: a?.comment ?? "", allowed: ec.moves)
                 if !u.isEmpty { print("⚠ \(u)") }
+                var w = AIWalkthrough(side: c.reviewSide, level: level, model: "test")
+                w.notes[String(m.ply)] = a?.comment
+                w.boards[String(m.ply)] = a?.board
+                w.opening = nil
+                c.writer.showForSelfTest(w)
+                c.goTo(ply: m.ply + 1)
+                print("opening: \(OpeningNames.classify(c.game).map { "\($0.opening.eco) \($0.opening.name) at ply \($0.ply)" } ?? "-")")
+                await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "walk-error-card", 340, 1250)
+                if let b = a?.board, let line = b.line(for: m, game: c.game, plies: ReviewPrompts.walkLinePlies(level)) {
+                    c.showLine(LineViewState(line: line, board: b, index: 0, title: "Line", ply: m.ply))
+                    await snap(ContentView(controller: c), "walk-error-main", 1200, 800)
+                    c.stepForward(); c.stepForward()
+                    await snap(ContentView(controller: c), "walk-error-main-2", 1200, 800)
+                }
                 ReviewStore.deleteReview(key: key)
                 exit(0)
             }
@@ -156,9 +172,17 @@ enum SelfTest {
             var shown = -1
             // CHESSPLAY_REVIEW_WALK_PEEK=1: snap the window while a comment streams in, then stop.
             if ProcessInfo.processInfo.environment["CHESSPLAY_REVIEW_WALK_PEEK"] != nil {
-                while c.writer.isWriting, (c.writer.writingPly ?? 0) < 4 { try? await Task.sleep(for: .milliseconds(100)) }
+                let until = Int(ProcessInfo.processInfo.environment["CHESSPLAY_REVIEW_WALK_PEEK"] ?? "") ?? 4
+                while c.writer.isWriting, (c.writer.writingPly ?? 0) < until { try? await Task.sleep(for: .milliseconds(100)) }
                 try? await Task.sleep(for: .milliseconds(1200))
                 print("writing ply \(c.writer.writingPly ?? -1), board shows ply \(c.shownPly)")
+                if let w = c.writer.walkthrough {
+                    print("opening (AI): \(w.opening ?? "-") | overview: \(w.overview(0) ?? "-")")
+                    for (k, n) in w.notes.sorted(by: { Int($0.key)! < Int($1.key)! }) {
+                        let b = w.board(Int(k)!).map { " [board \($0.show) \($0.arrows.map { Square.name($0.from) + Square.name($0.to) }) \($0.highlights.map(Square.name))]" } ?? ""
+                        print("  \(ReviewPrompts.label(Int(k)!, c.game)): \(n)\(b)")
+                    }
+                }
                 await snap(ContentView(controller: c), "review-walk-peek", 1200, 800)
                 await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-walk-card", 340, 900)
                 c.writer.stop()

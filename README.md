@@ -57,16 +57,19 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
   | ✕ | Miss | Lets a forced mate go, or fails to punish the opponent's blunder (an error right after it, from 60 %+), without ending up worse than 45 % |
   | ?? | Blunder | Loses 20 % or more |
 
-- **Results**: both players' **accuracy** (Lichess's game accuracy: the average of the arithmetic and harmonic means of the move accuracies, so big errors weigh more; your side is outlined), a **Move quality** table like chess.com's (Great, Best, Excellent, Mistake, Miss, Blunder, plus Brilliant when there is one; the chevron shows Good, Book and Inaccuracy; click a count to step through those moves), and a **card for the move on the board**: its class, the eval, and Stockfish's best move when it wasn't played. Only notable moves are labelled one by one (Brilliant, Great, Best and the errors): Excellent, Good and Book moves are counted but get no badge, so the labels keep their meaning. The badge sits on the move's square on the board, and the marks appear in the move list (e.g. ♘f6**?**, ♕b8+**!!**).
+- **Results**: both players' **accuracy** (Lichess's game accuracy: the average of the arithmetic and harmonic means of the move accuracies, so big errors weigh more. In the harmonic mean each move counts as at least 10, so a single move at 0, such as a won game thrown away into mate, can't sink the whole game; your side is outlined), a **Move quality** table like chess.com's (Great, Best, Excellent, Mistake, Miss, Blunder, plus Brilliant when there is one; the chevron shows Good, Book and Inaccuracy; click a count to step through those moves), and a **card for the move on the board**: its class, the eval, and Stockfish's best move when it wasn't played. **Forced** moves (the only legal move, or any move once the opponent has a forced mate) aren't labelled, counted in the table, or counted in accuracy; their card says why ("Forced: Black has mate in 3"), and the AI is told the mate can't be stopped. Only notable moves are labelled one by one (Brilliant, Great, Best and the errors): Excellent, Good and Book moves are counted but get no badge, so the labels keep their meaning. The badge sits on the move's square on the board, and the marks appear in the move list (e.g. ♘f6**?**, ♕b8+**!!**).
 - Reviews are saved (`~/Library/Application Support/ChessPlay/Reviews/`), so reopening the same game shows its review without running Stockfish again. **Analyse again** checks it again.
 
 ### Move-by-move review (local AI)
 - Below the Stockfish results, **Explain with AI** has the local AI (set up in Settings, ⌘,) go through **every move of both sides**, told from your side and at your level: your opponent's moves are where the threats come from. Nothing leaves the Mac.
 - **Stockfish decides; the AI only explains.** Each part of the game goes to the AI as a fact card in plain words (what each move does, the likely next moves, and for errors Stockfish's full better line and what the move allowed, each with what it leads to: material won, a trade, or a mate), so a small model doesn't have to work out the chess.
-- **Errors in depth**: after each part, every error of yours (and your opponent's mistakes and blunders) gets its own request: what went wrong, the plan behind the better move, and one line to try on the board. About 15 s per error. If the AI names a move that isn't in Stockfish's facts, it's marked **⚠ Unverified**.
+- **Errors in depth**: after each part, every error of yours (and your opponent's mistakes and blunders) gets its own request: what went wrong, the plan behind the better move, and one line to try on the board. About 15–20 s per error.
+- **Turning points** (moves that lose 10 % or more of the winning chance, by either side) get the most care: why the evaluation swung, the idea the mover missed, and from *what happened next* whether the other side took the chance or missed it too. They always get a board, and each part's overview says where the game swung. If the AI names a move that isn't in Stockfish's facts, it's marked **⚠ Unverified**.
 - Text streams in as it's written. **Stop** keeps the finished parts; **Continue** writes the rest; **Rewrite** starts again. **Copy** / **Save…** export the review as Markdown.
 - The text is saved per game, side and level. Re-running the Stockfish review deletes it.
 - The comments appear in the **move card**, under Stockfish's facts for that move. While the AI writes, the board steps to the move it is writing about, so you watch the comment stream in on the right move. Afterwards, step through the game (arrows, move list or a count in the table) to read each comment.
+- **Boards in the commentary.** The AI answers in JSON, kept to a schema by the server (structured output, supported by LM Studio, Ollama and llama.cpp; a server without it gets the same request without the schema). For each move it writes the comment and may pick a board: `better` (the position before the move with Stockfish's better line), `reply` (after the move, with Stockfish's line from there: what an error allows, or what comes next), or `position`, with up to 3 arrows and 4 marked squares. The AI never writes moves for the board: lines are always Stockfish's, and the app drops arrows that aren't moves of the line or real attacks, and squares that don't exist. The board appears in the move card; click the moves under it (or ‹ ›) to step through the line, and the expand button opens it on the main board (‹ › and the arrow keys step, **Back to game** or Esc returns).
+- **Opening name**: the app names the opening from the lichess opening list (3,800+ named lines, CC0; `Resources/openings.tsv`, made by MakeBook), shown above the move table. The AI is told the name and explains the opening's idea in the first overview; only for positions not in the list does it name the opening itself.
 - The game is split into parts: the opening theory (book moves), then about 4–8 moves each. Each part has a short overview, shown on its first move, then a comment per move.
 - **More help for lower levels:**
 
@@ -171,7 +174,7 @@ ChessPlay/
 │   │   ├── Endgames.swift        Basic mates: random fair positions for each endgame
 │   │   ├── Review.swift          Game review math: winning chance, verdicts, accuracy, key moments
 │   │   └── ReviewPrompts.swift   Fact cards in plain words, move-by-move chapters and move ideas, prompts per level, answer parsing, ⚠ check
-│   ├── MakeBook/                 `swift run MakeBook`: builds Resources/book.bin from data/openings
+│   ├── MakeBook/                 `swift run MakeBook`: builds Resources/book.bin and openings.tsv from data/openings
 │   └── ChessPlay/                The app
 │       ├── ChessPlayApp.swift    App entry, window, menus and keyboard shortcuts
 │       ├── AppResources.swift    Finds files from Resources/ (inside the .app or the source tree)
@@ -230,7 +233,7 @@ swift test -c release
 The icon is the Cburnett black bishop on a 2×2 corner of the ChessPlay board, in the macOS rounded-square style. `scripts/make_icon.sh` redraws it; `./scripts/make_icon.sh light` uses the white bishop instead. Rebuild the app afterwards.
 
 ### Opening book
-`swift run MakeBook` rebuilds `Resources/book.bin` from `data/openings/*.tsv`. To update the openings, download the latest `a.tsv`–`e.tsv` from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) into `data/openings/` first.
+`swift run MakeBook` rebuilds `Resources/book.bin` and `Resources/openings.tsv` (opening names by position) from `data/openings/*.tsv`. To update the openings, download the latest `a.tsv`–`e.tsv` from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) into `data/openings/` first.
 
 ### Debugging helpers
 - **Engine log**: start the app with `CHESSPLAY_ENGINE_LOG=/path/to/file` to record every UCI line sent and received, with timestamps.

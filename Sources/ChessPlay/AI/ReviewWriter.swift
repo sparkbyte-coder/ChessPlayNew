@@ -24,12 +24,17 @@ struct AIWalkthrough: Codable, Equatable {
     var overviews: [String: String] = [:]
     /// Comment per move (keyed by ply).
     var notes: [String: String] = [:]
+    /// Boards the AI chose to show (keyed by ply).
+    var boards: [String: MoveBoard] = [:]
+    /// The opening's name, when the AI gave one (the app's own list comes first).
+    var opening: String?
     /// Chapters fully written.
     var doneChapters: Set<Int> = []
     var complete = false
 
     func note(_ ply: Int) -> String? { notes[String(ply)] }
     func overview(_ chapter: Int) -> String? { overviews[String(chapter)] }
+    func board(_ ply: Int) -> MoveBoard? { boards[String(ply)] }
 }
 
 /// Asks the local AI to explain the key moments one by one, then to sum up. Stockfish's facts
@@ -82,6 +87,9 @@ final class ReviewWriter: ObservableObject {
         walkthrough = nil
         state = .idle
     }
+
+    /// Self-test only: show this walkthrough.
+    func showForSelfTest(_ w: AIWalkthrough) { walkthrough = w }
 
     func stop() {
         task?.cancel()
@@ -145,6 +153,7 @@ final class ReviewWriter: ObservableObject {
         stop()
         let thinking = false   // see explain()
         let chapters = ReviewPrompts.chapters(review: review, game: game, level: level)
+        let opening = OpeningNames.classify(game)
         let system = ReviewPrompts.walkSystem(level: level)
         let key = self.key
         state = .writingChapter(index: 0, count: chapters.count, thinking: false)
@@ -158,25 +167,27 @@ final class ReviewWriter: ObservableObject {
                 for ch in chapters where walkthrough?.doneChapters.contains(ch.index) != true {
                     state = .writingChapter(index: ch.index, count: chapters.count, thinking: false)
                     writingPly = ch.plies.lowerBound
-                    let card = ReviewPrompts.chapterCard(ch, review: review, game: game, side: side, level: level)
+                    let card = ReviewPrompts.chapterCard(ch, review: review, game: game, side: side, level: level,
+                                                         opening: opening?.opening)
                     let tokens = ReviewPrompts.chapterMaxTokens(ch, review: review, level: level)
                     let text = try await stream(client, model: model, system: system, user: card.text,
-                                                maxTokens: tokens, thinking: thinking) { [weak self] partial in
-                        self?.fillChapter(ch, from: partial, game: game)
+                                                maxTokens: tokens, thinking: thinking,
+                                                schema: ReviewPrompts.chapterSchema(ch, game: game)) { [weak self] partial in
+                        self?.fillChapter(ch, from: partial, review: review, game: game, level: level)
                     }
-                    fillChapter(ch, from: text, game: game)
+                    fillChapter(ch, from: text, review: review, game: game, level: level)
                     // Then each error in depth, replacing its short comment.
                     for ply in ch.plies {
                         guard let m = review.moves[safe: ply], ReviewPrompts.needsDepth(m, side: side) else { continue }
                         writingPly = ply
-                        let card = ReviewPrompts.errorCard(m, game: game, side: side, level: level)
+                        let card = ReviewPrompts.errorCard(m, review: review, game: game, side: side, level: level)
+                        let turning = ReviewPrompts.isTurningPoint(m)
                         let note = try await stream(client, model: model, system: system, user: card.text,
-                                                    maxTokens: ReviewPrompts.errorMaxTokens(level), thinking: thinking) { [weak self] partial in
-                            let p = ReviewPrompts.parseErrorNote(partial)
-                            if p.count > 20 { self?.walkthrough?.notes[String(ply)] = p }
+                                                    maxTokens: ReviewPrompts.errorMaxTokens(level, turning: turning), thinking: thinking,
+                                                    schema: ReviewPrompts.errorSchema(board: turning)) { [weak self] partial in
+                            self?.fillError(m, from: partial, game: game, level: level, final: false)
                         }
-                        let p = ReviewPrompts.parseErrorNote(note)
-                        if !p.isEmpty { walkthrough?.notes[String(ply)] = p }
+                        fillError(m, from: note, game: game, level: level, final: true)
                     }
                     walkthrough?.doneChapters.insert(ch.index)
                     if let w = walkthrough { ReviewStore.saveWalkthrough(w, key: key) }
@@ -199,11 +210,32 @@ final class ReviewWriter: ObservableObject {
         }
     }
 
-    private func fillChapter(_ ch: ReviewPrompts.Chapter, from text: String, game: Game) {
-        let (overview, notes) = ReviewPrompts.parseChapter(text, chapter: ch, game: game)
+    private func fillChapter(_ ch: ReviewPrompts.Chapter, from text: String, review: GameReview, game: Game, level: ReviewLevel) {
+        // JSON (structured output); a server without it may still answer in the old line format.
+        let overview: String, notes: [Int: String]
+        if let a = ReviewPrompts.parseChapterJSON(text, chapter: ch, review: review, game: game, level: level) {
+            (overview, notes) = (a.overview, a.notes)
+            for (ply, b) in a.boards { walkthrough?.boards[String(ply)] = b }
+            if let o = a.opening { walkthrough?.opening = o }
+        } else {
+            (overview, notes) = ReviewPrompts.parseChapter(text, chapter: ch, game: game)
+        }
         if !overview.isEmpty { walkthrough?.overviews[String(ch.index)] = overview }
         for (ply, note) in notes { walkthrough?.notes[String(ply)] = note }
         if let last = notes.keys.max(), isWriting, last > (writingPly ?? -1) { writingPly = last }
+    }
+
+    /// An error's in-depth note replaces the short one from the part, with its board.
+    private func fillError(_ m: MoveReview, from text: String, game: Game, level: ReviewLevel, final: Bool) {
+        let key = String(m.ply)
+        if let a = ReviewPrompts.parseErrorJSON(text, move: m, game: game, level: level) {
+            if a.comment.count > 20 || (final && !a.comment.isEmpty) { walkthrough?.notes[key] = a.comment }
+            if let b = a.board { walkthrough?.boards[key] = b }
+            else if final, a.comment.count > 20 { walkthrough?.boards[key] = nil }
+        } else {
+            let p = ReviewPrompts.parseErrorNote(text)
+            if p.count > 20 || (final && !p.isEmpty) { walkthrough?.notes[key] = p }
+        }
     }
 
     /// The saved server and model. If none is saved yet (Settings never opened), finds the
@@ -233,9 +265,10 @@ final class ReviewWriter: ObservableObject {
 
     /// Streams one answer, passing the text so far to `partial`; returns the whole text.
     private func stream(_ client: LocalLLMClient, model: String, system: String, user: String, maxTokens: Int,
-                        thinking: Bool, partial: (String) -> Void) async throws -> String {
+                        thinking: Bool, schema: String? = nil, partial: (String) -> Void) async throws -> String {
         var text = ""
-        for try await event in client.chat(model: model, system: system, user: user, maxTokens: maxTokens, thinking: thinking) {
+        for try await event in client.chat(model: model, system: system, user: user, maxTokens: maxTokens,
+                                           thinking: thinking, schema: schema) {
             try Task.checkCancellation()
             switch event {
             case .thinking:

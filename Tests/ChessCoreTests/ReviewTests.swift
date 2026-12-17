@@ -142,4 +142,28 @@ import Testing
         #expect(Game.endReason("Game drawn by agreement") == "by agreement")
         #expect(Game.endReason("Time forfeit") == "on time")
     }
+
+    @Test func oneThrownAwayMoveDoesNotSinkAccuracy() throws {
+        // The Opera Game, White winning until White's 10th move "allows mate" (scores flip to a mate for Black).
+        let game = try Game.load("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8")
+        let evals = game.positions.enumerated().map { i, p in
+            let score = i > 18 ? EngineScore(mate: -5) : EngineScore(cp: 1000)
+            return PositionEval(score: score, lines: i < game.moves.count ? [EngineLine(score: score, uci: [i == 18 ? "a2a3" : game.moves[i].uci], from: p)] : [])
+        }
+        let review = GameReview(game: game, evals: evals, bookPlies: [])
+        let white = review.moves.filter { $0.side == .white }
+        #expect(white.filter { $0.accuracy < 1 }.count == 1)
+        #expect(white.filter { $0.accuracy > 99 }.count == white.count - 1)
+        // 11 perfect moves and one at 0: the mean is ~92, and the game stays in the 70s, not ~50.
+        let a = try #require(review.accuracy(for: .white))
+        #expect(a > 70 && a < 92)
+        // After that, White is being mated: those moves are forced, so not "Best", not counted.
+        let later = white.filter { $0.ply > 18 }
+        #expect(!later.isEmpty && later.allSatisfy { $0.flags.contains(.forced) && !$0.isNotable })
+        #expect(later.first?.forcedReason == "Black has mate in 5")
+        #expect(review.count(.best, for: .white) == white.count - 1 - later.count)
+        let ch = ReviewPrompts.chapters(review: review, game: game, level: .beginner).first { $0.plies.contains(later[0].ply) }!
+        #expect(ReviewPrompts.chapterCard(ch, review: review, game: game, side: .white, level: .beginner).text
+            .contains("this move only delays the checkmate"))
+    }
 }

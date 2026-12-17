@@ -62,7 +62,7 @@ struct BoardView: View {
     @ViewBuilder
     private func classificationBadge(_ sq: CGFloat) -> some View {
         if let review = controller.currentReview, let m = controller.shownLastMove,
-           let r = review.moves[safe: controller.shownPly - 1], r.verdict.isNotable {
+           let r = review.moves[safe: controller.shownPly - 1], r.isNotable {
             let o = origin(of: m.to, sq)
             let d = max(14, sq * 0.3)
             VerdictBadge(verdict: r.verdict, size: d)

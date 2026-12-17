@@ -144,13 +144,15 @@ struct LocalLLMClient {
     }
 
     /// Streams the answer to one prompt. Thinking text is never passed on, only `.thinking`.
+    /// With `schema`, the server is asked to keep the answer to that JSON schema (structured
+    /// output); a server that doesn't support it gets the request again without it.
     func chat(model: String, system: String?, user: String, maxTokens: Int = 600,
-              thinking: Bool) -> AsyncThrowingStream<ChatEvent, Error> {
+              thinking: Bool, schema: String? = nil) -> AsyncThrowingStream<ChatEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     try await stream(model: model, system: system, user: user, maxTokens: maxTokens,
-                                     thinking: thinking, allowReasoningOption: true, into: continuation)
+                                     thinking: thinking, allowReasoningOption: true, schema: schema, into: continuation)
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -161,7 +163,7 @@ struct LocalLLMClient {
     }
 
     private func stream(model: String, system: String?, user: String, maxTokens: Int, thinking: Bool,
-                        allowReasoningOption: Bool,
+                        allowReasoningOption: Bool, schema: String?,
                         into out: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         var messages: [[String: String]] = []
         if let system { messages.append(["role": "system", "content": system]) }
@@ -175,7 +177,15 @@ struct LocalLLMClient {
         var req = URLRequest(url: base.appending(path: "/v1/chat/completions"), timeoutInterval: 180)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        var data = try JSONSerialization.data(withJSONObject: body)
+        // The schema goes in as written, keeping its key order (JSONSerialization wouldn't).
+        if let schema, data.last == UInt8(ascii: "}") {
+            data.removeLast()
+            data.append(Data(#","response_format":{"type":"json_schema","json_schema":{"name":"answer","strict":true,"schema":"#.utf8))
+            data.append(Data(schema.utf8))
+            data.append(Data("}}}".utf8))
+        }
+        req.httpBody = data
 
         let bytes: URLSession.AsyncBytes, resp: URLResponse
         do { (bytes, resp) = try await URLSession.shared.bytes(for: req) }
@@ -186,7 +196,11 @@ struct LocalLLMClient {
             // A server that doesn't know the option: try once more without it.
             if allowReasoningOption, body["reasoning_effort"] != nil, http.statusCode == 400 {
                 return try await stream(model: model, system: system, user: user, maxTokens: maxTokens,
-                                        thinking: thinking, allowReasoningOption: false, into: out)
+                                        thinking: thinking, allowReasoningOption: false, schema: schema, into: out)
+            }
+            if schema != nil, http.statusCode == 400 {
+                return try await stream(model: model, system: system, user: user, maxTokens: maxTokens,
+                                        thinking: thinking, allowReasoningOption: allowReasoningOption, schema: nil, into: out)
             }
             throw LLMError.http(http.statusCode, Self.errorMessage(data))
         }

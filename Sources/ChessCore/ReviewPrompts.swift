@@ -219,7 +219,8 @@ public enum ReviewPrompts {
         case .superGM: (40, 30)
         }
         let errors = chapter.plies.filter { review.moves[safe: $0]?.verdict.isError == true }.count
-        return 150 + perMove * chapter.plies.count + perError * errors
+        // JSON keys and boards take ~45 tokens per move.
+        return 180 + (perMove + 45) * chapter.plies.count + perError * errors
     }
 
     /// Moves per chapter: fewer for beginners, who get more words per move.
@@ -273,7 +274,7 @@ public enum ReviewPrompts {
     }
 
     /// How many plies of Stockfish's lines the AI gets.
-    static func walkLinePlies(_ level: ReviewLevel) -> Int {
+    public static func walkLinePlies(_ level: ReviewLevel) -> Int {
         switch level {
         case .beginner: return 4
         case .intermediate: return 5
@@ -307,7 +308,11 @@ public enum ReviewPrompts {
     /// One error, in depth, for the move-by-move review: what went wrong, the plan behind the
     /// better move and one line to play on the board. Your errors are explained as yours; the
     /// opponent's as your chance to punish them.
-    public static func errorCard(_ m: MoveReview, game: Game, side: Side, level: ReviewLevel) -> MomentCard {
+    /// A move that swings the evaluation a lot (losing 10 % or more of the winning chance): the
+    /// review's turning points. They get the most attention and always a board.
+    public static func isTurningPoint(_ m: MoveReview) -> Bool { m.drop >= 10 }
+
+    public static func errorCard(_ m: MoveReview, review: GameReview, game: Game, side: Side, level: ReviewLevel) -> MomentCard {
         let pos = game.positions[m.ply], after = game.positions[m.ply + 1]
         let move = game.moves[m.ply]
         let me = name(side), them = name(side.opposite)
@@ -353,17 +358,49 @@ public enum ReviewPrompts {
             if let cost = materialCost(played: move.uci, reply: r.uci, best: m.best?.uci ?? [], from: pos, for: m.side) { lines.append(cost) }
         }
 
-        let length = simple ? "4 or 5 short, simple sentences, explaining any chess word you use"
-            : level == .intermediate ? "4 sentences" : level == .advanced ? "3 concrete sentences" : "2 dense sentences"
+        // Did the other side take the chance? The idea they missed, if not.
+        let turning = isTurningPoint(m)
+        if let next = review.moves[safe: m.ply + 1], let npos = game.positions[safe: m.ply + 1] {
+            let who = next.side == side ? "you" : "your opponent"
+            let nmove = game.moves[next.ply]
+            lines.append("")
+            if let best = m.reply?.sans.first, next.san == best {
+                lines.append("[WHAT HAPPENED NEXT] \(who.prefix(1).uppercased() + who.dropFirst()) found the best answer, \(label(next.ply, game)): \(describe(nmove, in: npos)).")
+            } else {
+                let kept = next.drop >= 10 ? "missed the chance: most of it was lost"
+                    : next.drop >= 5 ? "only partly used the chance" : "kept the advantage another way"
+                lines.append("[WHAT HAPPENED NEXT] \(who.prefix(1).uppercased() + who.dropFirst()) played \(label(next.ply, game)) (\(describe(nmove, in: npos))) instead of \(m.reply?.sans.first.map { label(next.ply, $0, game) } ?? "the best answer"), and \(kept)."
+                             + (simple ? "" : " Evaluation after it: \(next.scoreAfter.text)."))
+                moves.insert(next.san)
+            }
+        } else {
+            lines.append("")
+            lines.append("[WHAT HAPPENED NEXT] The game ended here: \(game.result.description).")
+        }
+
+        let length = turning
+            ? (simple ? "5 or 6 short, simple sentences, explaining any chess word you use"
+               : level == .intermediate ? "5 sentences" : level == .advanced ? "4 concrete sentences" : "3 dense sentences")
+            : (simple ? "4 or 5 short, simple sentences, explaining any chess word you use"
+               : level == .intermediate ? "4 sentences" : level == .advanced ? "3 concrete sentences" : "2 dense sentences")
         lines.append("")
-        if mine {
+        if turning {
+            lines.append("This move is a TURNING POINT of the game: the evaluation swings a lot. Give it the most care.")
+            if mine {
+                lines.append("Write one paragraph of \(length) for the player: (1) concretely why the evaluation changed: what \(m.san) allowed (use [WHAT \(m.san) ALLOWS]); (2) the idea you missed: the better move and the plan behind it, with the line from [LINE AFTER THE BETTER MOVE] copied exactly with move numbers; (3) from [WHAT HAPPENED NEXT], whether your opponent took the chance, and if not, what they missed.")
+            } else {
+                lines.append("Write one paragraph of \(length) for the player: (1) what your opponent's \(m.san) got wrong and the idea they missed (the better move); (2) how you could punish it, with the line from [LINE AFTER \(m.san)] copied exactly with move numbers, and what it achieves; (3) from [WHAT HAPPENED NEXT], whether you found it, and if not, say clearly what you missed.")
+            }
+        } else if mine {
             lines.append("Write one paragraph of \(length) for the player: concretely what went wrong with \(m.san) (use [WHAT \(m.san) ALLOWS]); the better move and the plan or idea behind it; then give the line from [LINE AFTER THE BETTER MOVE] to try on the board, copied exactly with move numbers, and say what it achieves.")
         } else {
             lines.append("Write one paragraph of \(length) for the player: what your opponent's \(m.san) got wrong, and how you could punish it: give the line from [LINE AFTER \(m.san)] to try on the board, copied exactly with move numbers, and say what it achieves. Mention the move your opponent should have played.")
         }
         lines.append("Be concrete: pieces, squares, threats. No vague phrases like \"not the best strategy\". Copy each line only from its own [label]. Only say material is won when the facts say so.")
-        lines.append("Answer in exactly this format, nothing else:")
-        lines.append("NOTE: <paragraph>")
+        lines.append("")
+        lines.append("Boards: you can show a small board with a comment. \"better\" shows the position before the move with [LINE AFTER THE BETTER MOVE]; \"reply\" shows the position after the move with [WHAT … ALLOWS] or [LIKELY NEXT MOVES]; \"position\" shows the position after the move; \"none\" shows nothing. Arrows (up to 3) and highlighted squares (up to 4) are drawn on the board's first position: use them for the key move, a threat or an attacked piece.")
+        lines.append("Show the board that best explains the comment (usually \"\(mine ? "better" : "reply")\"), with an arrow for the key move or threat\(turning ? "; a turning point always gets a board" : "").")
+        lines.append("Answer with JSON only: {\"comment\": \"<paragraph>\", \"board\": {\"show\": \"\(turning ? "better|reply|position" : "better|reply|position|none")\", \"arrows\": [{\"from\": \"e2\", \"to\": \"e4\"}], \"highlight\": [\"f7\"]}}")
         return MomentCard(text: lines.joined(separator: "\n"), moves: moves)
     }
 
@@ -372,13 +409,110 @@ public enum ReviewPrompts {
         m.verdict.isError && (m.side == side || m.verdict != .inaccuracy)
     }
 
-    public static func errorMaxTokens(_ level: ReviewLevel) -> Int {
+    public static func errorMaxTokens(_ level: ReviewLevel, turning: Bool = false) -> Int {
+        (turning ? 110 : 0) + {
         switch level {
-        case .beginner: return 220
-        case .intermediate: return 200
-        case .advanced: return 170
-        case .superGM: return 120
+        case .beginner: return 290
+        case .intermediate: return 270
+        case .advanced: return 240
+        case .superGM: return 190
         }
+        }()
+    }
+
+    // MARK: JSON answers
+
+    static let squareNames: [String] = (0..<64).map { Square.name($0) }
+
+    static var boardSchema: OrderedJSON { boardSchema(required: false) }
+
+    static func boardSchema(required: Bool) -> OrderedJSON {
+        let square: OrderedJSON = .object([("type", .string("string")), ("enum", OrderedJSON.strings(squareNames))])
+        return .object([
+            ("type", .string("object")),
+            ("properties", .object([
+                ("show", .object([("type", .string("string")),
+                                  ("enum", OrderedJSON.strings((required ? [] : ["none"]) + MoveBoard.Show.allCases.map(\.rawValue)))])),
+                ("arrows", .object([("type", .string("array")), ("maxItems", .int(3)), ("items", .object([
+                    ("type", .string("object")),
+                    ("properties", .object([("from", square), ("to", square)])),
+                    ("required", OrderedJSON.strings(["from", "to"])), ("additionalProperties", .bool(false)),
+                ]))])),
+                ("highlight", .object([("type", .string("array")), ("maxItems", .int(4)), ("items", square)])),
+            ])),
+            ("required", OrderedJSON.strings(["show", "arrows", "highlight"])),
+            ("additionalProperties", .bool(false)),
+        ])
+    }
+
+    /// JSON schema for a part's answer: the server makes the model keep to it, in this order.
+    public static func chapterSchema(_ chapter: Chapter, game: Game) -> String {
+        let labels = chapter.plies.filter { $0 < game.moves.count }.map { label($0, game) }
+        let text: OrderedJSON = .object([("type", .string("string"))])
+        var props: [(String, OrderedJSON)] = []
+        if chapter.index == 0 { props.append(("opening", text)) }
+        props.append(("overview", text))
+        props.append(("moves", .object([
+            ("type", .string("array")), ("minItems", .int(labels.count)), ("maxItems", .int(labels.count)),
+            ("items", .object([
+                ("type", .string("object")),
+                ("properties", .object([
+                    ("move", .object([("type", .string("string")), ("enum", OrderedJSON.strings(labels))])),
+                    ("comment", text),
+                    ("board", boardSchema),
+                ])),
+                ("required", OrderedJSON.strings(["move", "comment", "board"])), ("additionalProperties", .bool(false)),
+            ])),
+        ])))
+        return OrderedJSON.object([("type", .string("object")), ("properties", .object(props)),
+                                   ("required", OrderedJSON.strings(props.map(\.0))), ("additionalProperties", .bool(false))]).text
+    }
+
+    /// `board`: a turning point must show one.
+    public static func errorSchema(board required: Bool) -> String {
+        OrderedJSON.object([
+            ("type", .string("object")),
+            ("properties", .object([("comment", .object([("type", .string("string"))])), ("board", boardSchema(required: required))])),
+            ("required", OrderedJSON.strings(["comment", "board"])), ("additionalProperties", .bool(false)),
+        ]).text
+    }
+
+    public struct ChapterAnswer: Equatable {
+        public var opening: String?
+        public var overview: String
+        public var notes: [Int: String]
+        public var boards: [Int: MoveBoard]
+    }
+
+    /// Reads a part's JSON answer (possibly unfinished). Nil if the answer isn't JSON.
+    public static func parseChapterJSON(_ text: String, chapter: Chapter, review: GameReview, game: Game,
+                                        level: ReviewLevel) -> ChapterAnswer? {
+        guard let d = PartialJSON.parse(text) as? [String: Any] else { return nil }
+        var out = ChapterAnswer(opening: nil, overview: "", notes: [:], boards: [:])
+        if let o = d["opening"] as? String, !o.trimmingCharacters(in: .whitespaces).isEmpty { out.opening = cleaned(o) }
+        out.overview = cleaned(d["overview"] as? String ?? "")
+        let plies = chapter.plies.filter { $0 < game.moves.count }
+        let byLabel = Dictionary(plies.map { (normalizedLabel(label($0, game)), $0) }, uniquingKeysWith: { a, _ in a })
+        for (i, item) in (d["moves"] as? [[String: Any]] ?? []).enumerated() {
+            guard let ply = (item["move"] as? String).flatMap({ byLabel[normalizedLabel($0)] }) ?? plies[safe: i] else { continue }
+            if let c = item["comment"] as? String, !c.isEmpty { out.notes[ply] = cleaned(c) }
+            if let m = review.moves[safe: ply],
+               let b = MoveBoard.validated(item["board"], for: m, game: game, plies: walkLinePlies(level)) {
+                out.boards[ply] = b
+            }
+        }
+        return out
+    }
+
+    /// Reads an error's JSON answer (possibly unfinished): the comment and the board.
+    public static func parseErrorJSON(_ text: String, move m: MoveReview, game: Game, level: ReviewLevel) -> (comment: String, board: MoveBoard?)? {
+        guard let d = PartialJSON.parse(text) as? [String: Any] else { return nil }
+        let c = cleaned(d["comment"] as? String ?? "")
+        return (c, MoveBoard.validated(d["board"], for: m, game: game, plies: walkLinePlies(level)))
+    }
+
+    static func normalizedLabel(_ s: String) -> String {
+        s.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "…", with: "...")
     }
 
     /// The paragraph from an error answer ("NOTE: …"), possibly unfinished.
@@ -390,7 +524,7 @@ public enum ReviewPrompts {
 
     /// The facts for every move of a chapter, and the answer format (one line per move).
     public static func chapterCard(_ chapter: Chapter, review: GameReview, game: Game, side: Side,
-                                   level: ReviewLevel) -> MomentCard {
+                                   level: ReviewLevel, opening: Openings.Opening? = nil) -> MomentCard {
         let me = name(side), them = name(side.opposite)
         let start = game.positions[chapter.plies.lowerBound]
         let simple = level == .beginner
@@ -403,6 +537,10 @@ public enum ReviewPrompts {
         if before > 0, let m = review.moves[safe: before - 1] {
             lines.append(simple ? "Before it, \(me) \(standing(m.scoreAfter.win(for: side)))."
                                 : "Evaluation before it: \(m.scoreAfter.text) (White's view).")
+        }
+        if chapter.index == 0 {
+            lines.append(opening.map { "The opening is the \($0.name) (ECO \($0.eco)). Use this name." }
+                         ?? "The opening isn't in the opening list: name it only if you are sure, otherwise leave \"opening\" empty.")
         }
         lines.append("Material: \(materialText(start)).")
         if !simple && before > 0 { lines.append("Pieces at the start of this part: \(pieceList(start)).") }
@@ -426,6 +564,10 @@ public enum ReviewPrompts {
             let mine = m.side == side
             if m.flags.contains(.book) {
                 s += " A known opening move."
+            } else if let why = m.forcedReason {
+                s += m.scoreBefore.hasMate(for: m.side.opposite)
+                    ? " Forced: \(why), and nothing can stop it; this move only delays the checkmate. Don't call it a good or best move."
+                    : " Forced: it was \(why), so there was no choice. Don't praise it."
             } else if !m.verdict.isError {
                 s += m.verdict == .best ? " Stockfish: the best move."
                     : m.verdict == .brilliant ? " Stockfish: a brilliant sacrifice."
@@ -438,6 +580,7 @@ public enum ReviewPrompts {
                 }
             } else {
                 s += " Stockfish: \(m.verdict.title.lowercased())."
+                if isTurningPoint(m) { s += " TURNING POINT: the evaluation swings a lot here." }
                 s += simple ? " It changes \(name(m.side))'s position from \(standing(m.winBefore).dropFirst(4)) to \(standing(m.winAfter).dropFirst(4))."
                             : " Evaluation \(m.scoreBefore.text) → \(m.scoreAfter.text)."
                 if let b = m.best, let first = b.sans.first, let bm = pos.move(uci: b.uci[0]) {
@@ -460,7 +603,7 @@ public enum ReviewPrompts {
                 }
             }
             // How play goes on: the plan behind the move (not for book moves or errors, which have it above).
-            if !m.flags.contains(.book), !m.verdict.isError, level != .superGM,
+            if !m.flags.contains(.book), !m.flags.contains(.forced), !m.verdict.isError, level != .superGM,
                let r = m.reply, r.sans.count >= 2, !after.legalMoves().isEmpty {
                 let n = min(lineLen, 4)
                 moves.formUnion(r.sans.prefix(n))
@@ -501,13 +644,20 @@ public enum ReviewPrompts {
         lines.append("")
         lines.append("Write a comment for every move above.")
         lines.append("- For an ordinary move: \(perMove)")
-        lines.append("- For an inaccuracy, mistake, miss or blunder: one short sentence on what went wrong (a detailed note is written separately).")
+        lines.append("- For an inaccuracy, mistake, miss or blunder: one short sentence on what went wrong (a detailed note with a board is written separately, so show no board for it).")
+        lines.append("- The TURNING POINTs matter most: the overview must say where the game swung and why.")
         lines.append("- Be concrete: name the pieces, squares and moves from the facts. Never write vague phrases like \"not the best strategy\" or \"not quite accurate\"; say what the better plan does.")
         lines.append("- Lines must be copied exactly from the facts, each from its own [label]: never join moves from different lines. Don't add moves that aren't there.")
         lines.append("- Only say material is won or lost when the facts say so.")
-        lines.append("Answer in exactly this format, one line each, in this order, nothing else:")
-        lines.append("OVERVIEW: <\(simple ? "2 simple sentences" : "1 or 2 sentences"): what happened in this part of the game>")
-        for ply in chapter.plies where ply < game.moves.count { lines.append("\(label(ply, game)): <comment>") }
+        lines.append("- \(simple ? "Overview: 2 simple sentences" : "Overview: 1 or 2 sentences") on what happened in this part of the game\(opening != nil || chapter.index == 0 ? ", naming the opening and its main idea" : "").")
+        lines.append("")
+        lines.append("Boards: you can show a small board with a comment. \"better\" shows the position before the move with [LINE AFTER THE BETTER MOVE]; \"reply\" shows the position after the move with [WHAT … ALLOWS] or [LIKELY NEXT MOVES]; \"position\" shows the position after the move; \"none\" shows nothing. Arrows (up to 3) and highlighted squares (up to 4) are drawn on the board's first position: use them for the key move, a threat or an attacked piece.")
+        lines.append("Show a board for at most 2 moves in this part, only where seeing it helps most (an error, a tactic, a key plan); \"none\" for the rest.")
+        let first = chapter.plies.first.map { label($0, game) } ?? "1.e4"
+        var shape = "{"
+        if chapter.index == 0 { shape += "\"opening\": \"<name>\", " }
+        shape += "\"overview\": \"<text>\", \"moves\": [{\"move\": \"\(first)\", \"comment\": \"<text>\", \"board\": {\"show\": \"none\", \"arrows\": [], \"highlight\": []}}, …one entry per move, in order]}"
+        lines.append("Answer with JSON only: \(shape)")
         return MomentCard(text: lines.joined(separator: "\n"), moves: moves)
     }
 

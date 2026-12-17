@@ -141,9 +141,25 @@ public enum MoveFlag: String, Codable, Sendable {
     case missedMate
     /// Gives up material (net, after Stockfish's best reply line) for a good position.
     case sacrifice
+    /// No real choice: the only legal move, or the opponent already has a forced mate. Not
+    /// labelled, counted in the move table, or counted in accuracy.
+    case forced
 }
 
 public struct MoveReview: Codable, Sendable, Equatable {
+    /// Worth a label and a board badge: Brilliant, Great, Best and the errors, unless forced.
+    public var isNotable: Bool {
+        !flags.contains(.forced) && ![.excellent, .good, .book].contains(verdict)
+    }
+    /// Why the move was forced, in words ("the only legal move", "Black has mate in 3"), or nil.
+    public var forcedReason: String? {
+        guard flags.contains(.forced) else { return nil }
+        if let m = scoreBefore.mate, scoreBefore.hasMate(for: side.opposite) {
+            return "\(side.opposite == .white ? "White" : "Black") has mate in \(abs(m))"
+        }
+        return "the only legal move"
+    }
+
     /// 0-based index of the move: played from `game.positions[ply]`.
     public let ply: Int
     public let san: String
@@ -208,7 +224,7 @@ public struct GameReview: Codable, Sendable, Equatable {
     /// Version of the move classification; saved reviews from another version don't load
     /// and are redone.
     public let classification: Int
-    public static let classificationVersion = 5
+    public static let classificationVersion = 6
     /// Typical (median) depth reached per position; 0 for a quick timed check.
     /// (Reviews saved before depth was recorded don't load and are redone.)
     public let depth: Int
@@ -233,6 +249,9 @@ public struct GameReview: Codable, Sendable, Equatable {
 
             var flags: Set<MoveFlag> = []
             if bookPlies.contains(i) { flags.insert(.book) }
+            if before.score.hasMate(for: mover.opposite) || game.positions[i].legalMoves().count == 1 {
+                flags.insert(.forced)
+            }
             if before.score.hasMate(for: mover), !after.score.hasMate(for: mover), after.score.win(for: mover) < 100 {
                 flags.insert(.missedMate)
             }
@@ -282,17 +301,22 @@ public struct GameReview: Codable, Sendable, Equatable {
     /// Game accuracy for `side` (0…100), or nil if it made no moves: the average of the
     /// arithmetic and harmonic means of the move accuracies, as Lichess does, so a few big
     /// errors weigh more than many small ones.
+    /// Forced moves (no real choice) are left out.
     public func accuracy(for side: Side) -> Double? {
-        let a = moves.filter { $0.side == side }.map(\.accuracy)
+        let mine = moves.filter { $0.side == side }
+        let chosen = mine.filter { !$0.flags.contains(.forced) }
+        let a = (chosen.isEmpty ? mine : chosen).map(\.accuracy)
         guard !a.isEmpty else { return nil }
         let mean = a.reduce(0, +) / Double(a.count)
-        let harmonic = Double(a.count) / a.reduce(0) { $0 + 1 / max($1, 1) }
+        // Each move counts as at least 10 here: otherwise one move at 0 (a winning game thrown
+        // away in one move) pulls the harmonic mean to almost nothing and the game's accuracy with it.
+        let harmonic = Double(a.count) / a.reduce(0) { $0 + 1 / max($1, 10) }
         return (mean + harmonic) / 2
     }
 
-    /// Counts of inaccuracies, mistakes and blunders for `side`.
+    /// How many of `side`'s moves got `verdict` (forced moves aren't counted).
     public func count(_ verdict: MoveVerdict, for side: Side) -> Int {
-        moves.filter { $0.side == side && $0.verdict == verdict }.count
+        moves.filter { $0.side == side && $0.verdict == verdict && !$0.flags.contains(.forced) }.count
     }
 
     /// The moves worth explaining for `side` at `level`: the biggest errors, in game order.

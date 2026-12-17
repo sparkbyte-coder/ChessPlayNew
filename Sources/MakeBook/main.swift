@@ -1,7 +1,8 @@
 import Foundation
 import ChessCore
 
-// Builds Resources/book.bin, a Polyglot opening book, from lichess's chess-openings data
+// Builds Resources/book.bin, a Polyglot opening book, and Resources/openings.tsv, the opening
+// names by position, from lichess's chess-openings data
 // (data/openings/*.tsv, CC0: https://github.com/lichess-org/chess-openings).
 //
 // Every named opening line adds 1 to the weight of each of its moves, so moves that many
@@ -35,6 +36,7 @@ func encode(_ m: Move, in pos: Position) -> UInt16 {
 struct Key: Hashable { let key: UInt64; let move: UInt16 }
 var weights: [Key: Int] = [:]
 var lines = 0, failed = 0
+var names = Openings()
 
 let files = try FileManager.default.contentsOfDirectory(at: dataDir, includingPropertiesForKeys: nil)
     .filter { $0.pathExtension == "tsv" }.sorted { $0.path < $1.path }
@@ -44,6 +46,7 @@ for file in files {
         guard cols.count >= 3 else { continue }
         guard let game = try? Game.load(String(cols[2])) else { failed += 1; continue }
         lines += 1
+        names.add(eco: String(cols[0]), name: String(cols[1]), reaching: game.positions[game.moves.count])
         for (i, m) in game.moves.enumerated() {
             let pos = game.positions[i]
             weights[Key(key: hasher.key(pos), move: encode(m, in: pos)), default: 0] += 1
@@ -58,3 +61,7 @@ for (k, w) in weights.sorted(by: { ($0.key.key, $0.key.move) < ($1.key.key, $1.k
 }
 try out.write(to: outURL)
 print("\(lines) lines (\(failed) unreadable) → \(weights.count) entries, \(out.count) bytes → \(outURL.path)")
+
+let namesURL = outURL.deletingLastPathComponent().appending(path: "openings.tsv")
+try names.positionsTSV.write(to: namesURL, atomically: true, encoding: .utf8)
+print("\(names.count) named positions → \(namesURL.path)")

@@ -138,7 +138,9 @@ struct ReviewTab: View {
     private func results(_ review: GameReview) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             accuracyHeader(review)
+            openingRow
             classTable(review)
+            // Below the table, so its changing height doesn't move the rest.
             if let ply = Optional(controller.shownPly - 1), let m = review.moves[safe: ply] {
                 moveCard(m, review: review)
             }
@@ -272,8 +274,8 @@ struct ReviewTab: View {
         let mine = m.side == controller.reviewSide
         let color = VerdictMark.color(m.verdict)
         let opponentError = !mine && m.verdict.isError
-        let notable = m.verdict.isNotable
-        let showBest = mine && m.verdict != .best && m.verdict != .book && m.verdict != .brilliant && m.verdict != .great
+        let notable = m.isNotable
+        let showBest = mine && !m.flags.contains(.forced) && m.verdict != .best && m.verdict != .book && m.verdict != .brilliant && m.verdict != .great
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
                 if notable { VerdictBadge(verdict: m.verdict, size: 34) }
@@ -282,7 +284,8 @@ struct ReviewTab: View {
                         .font(.system(size: 15, weight: .semibold))
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(notable && mine ? color : .primary)
-                    Figurines.text(moveLabel(m.ply, m.san), size: 12.5, enabled: figurines)
+                    (Figurines.text(moveLabel(m.ply, m.san), size: 12.5, enabled: figurines)
+                     + Text(m.forcedReason.map { " · Forced: \($0)" } ?? "").font(.system(size: 12)))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -356,7 +359,7 @@ struct ReviewTab: View {
 
     /// Shows the next move of class `v` by `side` after the one on the board (wrapping round).
     private func jumpToNext(_ v: MoveVerdict, side: Side, in review: GameReview) {
-        let plies = review.moves.filter { $0.side == side && $0.verdict == v }.map(\.ply)
+        let plies = review.moves.filter { $0.side == side && $0.verdict == v && !$0.flags.contains(.forced) }.map(\.ply)
         guard let first = plies.first else { return }
         let current = controller.shownPly - 1
         controller.goTo(ply: (plies.first { $0 > current } ?? first) + 1)
@@ -406,7 +409,37 @@ struct ReviewTab: View {
                         Text("Writing…").font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                 }
+                if let b = w?.board(m.ply), let line = b.line(for: m, game: controller.game, plies: ReviewPrompts.walkLinePlies(controller.reviewLevel)) {
+                    LineViewer(controller: controller, line: line, board: b, title: boardTitle(b, m), ply: m.ply)
+                        .id("\(m.ply)-\(b.show.rawValue)")
+                        .padding(.top, 2)
+                        .transition(.opacity)
+                }
             }
+        }
+    }
+
+    private func boardTitle(_ b: MoveBoard, _ m: MoveReview) -> String {
+        let played = moveLabel(m.ply, m.san)
+        switch b.show {
+        case .better: return "Better: " + line(m.best?.sans ?? [], from: m.ply, length: 1)
+        case .reply: return m.verdict.isError ? "What \(played) allows" : "After \(played)"
+        case .position: return "After \(played)"
+        }
+    }
+
+    /// "C50 · Italian Game: Giuoco Pianissimo", from the opening list, else from the AI.
+    @ViewBuilder
+    private var openingRow: some View {
+        let known = OpeningNames.classify(controller.game)?.opening
+        if let text = known.map({ "\($0.eco) · \($0.name)" }) ?? writer.walkthrough?.opening {
+            Label {
+                Text(text).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "book.closed").foregroundStyle(VerdictMark.color(.book))
+            }
+            .font(.system(size: 12.5, weight: .medium))
+            .padding(.horizontal, 4)
         }
     }
 
@@ -424,6 +457,11 @@ struct ReviewTab: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .fixedSize()
+                if !controller.isFollowingWriter, writer.writingPly != nil {
+                    Button { controller.followWriter() } label: { Label("Follow", systemImage: "scope") }
+                        .buttonStyle(PillButtonStyle(compact: true))
+                        .help("Go to the move being written, and follow along")
+                }
                 Button("Stop") { writer.stop() }
                     .buttonStyle(PillButtonStyle(compact: true))
             }
@@ -481,6 +519,7 @@ struct ReviewTab: View {
         let errors = review.moves.filter { ReviewPrompts.needsDepth($0, side: controller.reviewSide) }.count
         let tokens = chapters.reduce(0) { $0 + ReviewPrompts.chapterMaxTokens($1, review: review, level: level) }
             + errors * ReviewPrompts.errorMaxTokens(level)
+            + review.moves.filter(ReviewPrompts.isTurningPoint).count * 110
         let minutes = Int((Double(tokens) * 0.6 / 17 / 60).rounded(.up))
         return "About \(minutes) min"
     }
@@ -564,7 +603,7 @@ struct VerdictMark: View {
 extension MoveVerdict {
     /// Worth a label on its own: Brilliant, Great, Best and the errors. Excellent, Good and Book
     /// moves are counted but not labelled one by one, so the labels keep their meaning.
-    var isNotable: Bool { ![.excellent, .good, .book].contains(self) }
+    var isNotable: Bool { ![.excellent, .good, .book].contains(self) }   // (moves: MoveReview.isNotable)
 }
 
 /// A round badge for a move class: colour plus symbol or icon.

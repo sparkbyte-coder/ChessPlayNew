@@ -10,8 +10,9 @@ struct BoardPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
-                // Whole-point square size keeps squares and pieces on the pixel grid.
-                let board = floor(max(200, min(geo.size.width - 110, geo.size.height - 50)) / 8) * 8
+                // Whole-point square size keeps squares and pieces on the pixel grid. The board
+                // takes 80% of the largest size that fits, centred in the panel.
+                let board = floor(max(200, min(geo.size.width - 110, geo.size.height - 50) * 0.8) / 8) * 8
                 let sq = board / 8
                 let evalWidth = max(12, board * 0.025)
                 HStack(alignment: .top, spacing: 0) {
@@ -31,8 +32,17 @@ struct BoardPanel: View {
                     .foregroundStyle(Theme.coordinate)
                     .frame(width: max(28, sq * 0.45))
                     VStack(spacing: 0) {
-                        BoardView(controller: controller)
-                            .frame(width: board, height: board)
+                        Group {
+                            if let lv = controller.lineView {
+                                LineBoardView(line: lv.line, board: lv.board, index: lv.index, flipped: controller.flipped,
+                                              cornerRadius: board * Theme.cornerRadiusRatio)
+                                    .shadow(color: .black.opacity(0.165), radius: board * 0.032, x: 0, y: board * 0.008)
+                                    .overlay(alignment: .top) { lineBanner(lv).offset(y: -18) }
+                            } else {
+                                BoardView(controller: controller)
+                            }
+                        }
+                        .frame(width: board, height: board)
                         // File letters + side-to-move marker
                         HStack(spacing: 0) {
                             ForEach(0..<8, id: \.self) { col in
@@ -50,11 +60,35 @@ struct BoardPanel: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.top, 20)
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
             }
             ControlBar(controller: controller)
         }
+    }
+
+    /// Over a line from the review: what it is, step buttons, and the way back to the game.
+    private func lineBanner(_ lv: LineViewState) -> some View {
+        HStack(spacing: 10) {
+            Text(lv.title)
+                .font(.system(size: 12, weight: .semibold))
+            if !lv.line.moves.isEmpty {
+                Text("\(lv.index)/\(lv.line.moves.count)")
+                    .font(.system(size: 11.5))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Button { controller.stepBack() } label: { Image(systemName: "chevron.left") }
+                    .disabled(lv.index == 0)
+                Button { controller.stepForward() } label: { Image(systemName: "chevron.right") }
+                    .disabled(lv.index == lv.line.moves.count)
+            }
+            Divider().frame(height: 14)
+            Button("Back to game") { controller.closeLine() }
+                .keyboardShortcut(.escape, modifiers: [])
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .background(Capsule().fill(.regularMaterial).shadow(color: .black.opacity(0.15), radius: 4, y: 1))
     }
 }
 
