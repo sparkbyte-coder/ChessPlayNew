@@ -35,7 +35,7 @@ struct SidePanel: View {
                     .foregroundStyle(controller.errorMessage != nil ? Theme.accent : .primary)
                 Spacer()
                 if controller.result.isOver && tab == .moves && controller.currentReview == nil {
-                    Button { tab = .review; controller.startReview() } label: {
+                    Button { tab = .review } label: {
                         Label("Review", systemImage: "sparkle.magnifyingglass")
                     }
                     .buttonStyle(PillButtonStyle(compact: true))
@@ -78,13 +78,18 @@ struct SidePanel: View {
     }
 
     private func playerRow(side: Side) -> some View {
-        let isEngine = side != controller.humanSide
+        // A loaded game shows its players (from the PGN) rather than You vs Stockfish.
+        let loadedName: String? = controller.isLoadedGame
+            ? (controller.game.tags[side == .white ? "White" : "Black"].flatMap { $0.isEmpty || $0 == "?" ? nil : $0 }
+               ?? (side == .white ? "White" : "Black"))
+            : nil
+        let isEngine = loadedName == nil && side != controller.humanSide
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             SideToMoveMarker(side: side, size: 11)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(isEngine ? controller.engineName : "You")
+                    Text(loadedName ?? (isEngine ? controller.engineName : "You"))
                         .font(.system(size: 13, weight: .medium))
                         .lineLimit(1)
                     if isEngine { levelBadge }

@@ -2,26 +2,24 @@ import SwiftUI
 import AppKit
 import ChessCore
 
-/// The Review tab: Stockfish's verdict on the game, accuracy, and the key moments for the
-/// chosen side and level. (Phase 2 adds the AI's explanation under each moment.)
+/// The Review tab: choose your side and level, then Stockfish's verdict on the game (accuracy,
+/// move classes, the move on the board) and the AI's move-by-move explanation for your side.
 struct ReviewTab: View {
     @ObservedObject var controller: GameController
     @ObservedObject var reviewer: GameReviewer
     @ObservedObject var writer: ReviewWriter
     @AppStorage(Figurines.defaultsKey) private var figurines = true
-    /// Which part of the review to show.
-    enum Page: String { case moments = "Key moments", moves = "Move by move" }
-    @AppStorage("reviewPage") private var page: Page = .moments
+    /// The class table also lists Good, Book and Inaccuracy.
+    @State private var allClasses = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                controls
+            VStack(alignment: .leading, spacing: 16) {
                 switch controller.reviewState {
                 case .running: progress
                 case .failed(let message): failed(message)
                 case .idle:
-                    if let review = controller.currentReview { results(review) } else { intro }
+                    if let review = controller.currentReview { results(review) } else { setup }
                 }
             }
             .padding(14)
@@ -39,47 +37,65 @@ struct ReviewTab: View {
         "\(controller.currentReview != nil)|\(controller.game.moves.count)|\(controller.reviewSide)|\(controller.reviewLevel)"
     }
 
-    // MARK: Controls
+    // MARK: Setup
 
-    private var controls: some View {
-        HStack(spacing: 8) {
-            Picker("Side", selection: $controller.reviewSide) {
-                Text("White").tag(Side.white)
-                Text("Black").tag(Side.black)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Picker("Level", selection: $controller.reviewLevel) {
-                ForEach(ReviewLevel.allCases) { Text($0.title).tag($0) }
-            }
-            .labelsHidden()
-            .fixedSize()
-            .help("Your level")
-            Spacer(minLength: 0)
+    private var sidePicker: some View {
+        Picker("Side", selection: $controller.reviewSide) {
+            Text("White").tag(Side.white)
+            Text("Black").tag(Side.black)
         }
-        .controlSize(.small)
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 
-    private var intro: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private var levelPicker: some View {
+        Picker("Level", selection: $controller.reviewLevel) {
+            ForEach(ReviewLevel.allCases) { Text($0.title).tag($0) }
+        }
+        .labelsHidden()
+    }
+
+    private func settingRow<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(width: 72, alignment: .leading)
+            content()
+        }
+    }
+
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Game Review")
+                .font(.system(size: 15, weight: .semibold))
+            settingRow("Review") { sidePicker }
+            settingRow("Your level") { levelPicker }
             Button {
                 controller.startReview()
             } label: {
-                Label("Review game", systemImage: "sparkle.magnifyingglass")
+                Label("Start Review", systemImage: "sparkle.magnifyingglass")
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PillButtonStyle(prominent: true, compact: true))
+            .buttonStyle(PillButtonStyle(prominent: true))
+            .keyboardShortcut(.defaultAction)
             .disabled(!controller.canReview)
             if !controller.canReview {
                 Text(controller.game.moves.isEmpty ? "No moves yet." : "Finish the game to review it.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
             }
         }
+        .controlSize(.regular)
+        .padding(16)
+        .background(Card())
     }
 
     private var progress: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Analysing the game…")
+                .font(.system(size: 15, weight: .semibold))
             ProgressView(value: Double(reviewer.done), total: Double(max(1, reviewer.total)))
                 .tint(Theme.accent)
             HStack {
@@ -92,10 +108,12 @@ struct ReviewTab: View {
                     .buttonStyle(PillButtonStyle(compact: true))
             }
         }
+        .padding(16)
+        .background(Card())
     }
 
     private var progressText: String {
-        var s = "Analysing move \(min(reviewer.done + 1, max(1, reviewer.total))) of \(reviewer.total)"
+        var s = "Move \(min(reviewer.done + 1, max(1, reviewer.total))) of \(reviewer.total)"
         if let left = reviewer.secondsLeft {
             s += left < 60 ? " · under a minute left" : " · about \(Int((left / 60).rounded())) min left"
         }
@@ -103,7 +121,7 @@ struct ReviewTab: View {
     }
 
     private func failed(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.accent)
@@ -111,31 +129,20 @@ struct ReviewTab: View {
             Button("Try again") { controller.startReview() }
                 .buttonStyle(PillButtonStyle(compact: true))
         }
+        .padding(16)
+        .background(Card())
     }
 
     // MARK: Results
 
     private func results(_ review: GameReview) -> some View {
-        let side = controller.reviewSide
-        let level = controller.reviewLevel
-        let moments = review.keyMoments(for: side, level: level)
-        return VStack(alignment: .leading, spacing: 14) {
-            accuracyRow(review)
-
-            Picker("Show", selection: $page) {
-                Text(Page.moments.rawValue).tag(Page.moments)
-                Text(Page.moves.rawValue).tag(Page.moves)
+        VStack(alignment: .leading, spacing: 16) {
+            accuracyHeader(review)
+            classTable(review)
+            if let ply = Optional(controller.shownPly - 1), let m = review.moves[safe: ply] {
+                moveCard(m, review: review)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-
-            if page == .moves {
-                walkSection(review, side: side, level: level)
-            } else {
-                momentsPage(review, side: side, level: level, moments: moments)
-            }
-
+            aiControls(review)
             HStack {
                 Spacer()
                 Button("Analyse again") { controller.startReview() }
@@ -145,91 +152,320 @@ struct ReviewTab: View {
         }
     }
 
-    @ViewBuilder
-    private func momentsPage(_ review: GameReview, side: Side, level: ReviewLevel, moments: [MoveReview]) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            aiSection(review, side: side, level: level, moments: moments)
+    // MARK: Results parts
 
-            if moments.isEmpty {
-                Label("No \(level.minimumVerdict == .mistake ? "mistakes" : "inaccuracies") by \(side == .white ? "White" : "Black"). Nicely played.",
-                      systemImage: "checkmark.seal")
-                    .font(.system(size: 12.5))
-            } else {
-                Text("Key moments")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                ForEach(moments, id: \.ply) { momentCard($0, level: level) }
+    /// Both players' accuracy; the reviewed side (yours) is highlighted.
+    private func accuracyHeader(_ review: GameReview) -> some View {
+        HStack(spacing: 10) {
+            ForEach([Side.white, .black], id: \.self) { s in
+                let selected = s == controller.reviewSide
+                Group {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            PieceView(piece: Piece(.king, s), size: 20)
+                            Text(playerName(s))
+                                .font(.system(size: 13, weight: .medium))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(review.accuracy(for: s).map { String(format: "%.1f", $0) } ?? "–")
+                                .font(.system(size: 30, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                            Text("Accuracy")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(selected ? Theme.accent.opacity(0.07) : Color(nsColor: .controlBackgroundColor))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(selected ? Theme.accent.opacity(0.75) : Color.primary.opacity(0.08),
+                                          lineWidth: selected ? 1.5 : 1)
+                    )
+                }
             }
         }
     }
 
+    /// Every move class with White's and Black's counts. A count steps through those moves.
+    private func classTable(_ review: GameReview) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Text("Move quality")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                PieceView(piece: Piece(.king, .white), size: 20).frame(width: 46)
+                PieceView(piece: Piece(.king, .black), size: 20).frame(width: 46)
+            }
+            .padding(.bottom, 8)
+            ForEach(shownClasses(review), id: \.self) { v in
+                if v == .inaccuracy || (v == .mistake && !allClasses) { Divider().padding(.vertical, 6) }
+                classRow(review, v)
+            }
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) { allClasses.toggle() }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(allClasses ? 180 : 0))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(allClasses ? "Show fewer" : "Show all classes")
+            .padding(.top, 4)
+        }
+        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
+        .background(Card())
+    }
+
+    /// Like chess.com: the classes that matter, Brilliant only when there is one; the rest on request.
+    private func shownClasses(_ review: GameReview) -> [MoveVerdict] {
+        if allClasses { return MoveVerdict.allCases }
+        let brilliant = review.count(.brilliant, for: .white) + review.count(.brilliant, for: .black) > 0
+        return (brilliant ? [.brilliant] : []) + [.great, .best, .excellent, .mistake, .miss, .blunder]
+    }
+
+    private func classRow(_ review: GameReview, _ v: MoveVerdict) -> some View {
+        let empty = review.count(v, for: .white) + review.count(v, for: .black) == 0
+        return HStack(spacing: 10) {
+            VerdictBadge(verdict: v, size: 22)
+            Text(v.title)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(empty ? .secondary : .primary)
+            Spacer(minLength: 4)
+            countCell(review, v, .white)
+            countCell(review, v, .black)
+        }
+        .frame(height: 32)
+    }
+
+    private func countCell(_ review: GameReview, _ v: MoveVerdict, _ side: Side) -> some View {
+        let n = review.count(v, for: side)
+        let color = VerdictMark.color(v)
+        return Button { jumpToNext(v, side: side, in: review) } label: {
+            Text("\(n)")
+                .font(.system(size: 14.5, weight: n > 0 ? .bold : .regular, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(n > 0 ? AnyShapeStyle(color) : AnyShapeStyle(.quaternary))
+                .frame(width: 38, height: 26)
+                .background(Capsule().fill(n > 0 ? color.opacity(0.13) : .clear))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(n == 0)
+        .frame(width: 46)
+        .help(n > 0 ? "Show \(side == .white ? "White" : "Black")'s \(v.title.lowercased()) moves" : "")
+    }
+
+    /// The move on the board, coach-style. Your moves: the class and the better move.
+    /// The opponent's errors are your chance: how to punish them.
+    private func moveCard(_ m: MoveReview, review: GameReview) -> some View {
+        let mine = m.side == controller.reviewSide
+        let color = VerdictMark.color(m.verdict)
+        let opponentError = !mine && m.verdict.isError
+        let notable = m.verdict.isNotable
+        let showBest = mine && m.verdict != .best && m.verdict != .book && m.verdict != .brilliant && m.verdict != .great
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                if notable { VerdictBadge(verdict: m.verdict, size: 34) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notable ? headline(m, mine: mine) : (mine ? "Your move" : "\(playerName(m.side))'s move"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(notable && mine ? color : .primary)
+                    Figurines.text(moveLabel(m.ply, m.san), size: 12.5, enabled: figurines)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                EvalPill(text: m.scoreAfter.text)
+            }
+            if showBest, let best = m.best, let first = best.sans.first, first != m.san {
+                movePill("Best move", line(best.sans, from: m.ply, length: 1), tint: VerdictMark.color(.best))
+            }
+            if opponentError, let reply = m.reply, !reply.sans.isEmpty {
+                movePill("Your chance", line(reply.sans, from: m.ply + 1, length: 1), tint: VerdictMark.color(.great))
+            }
+            aiNote(m, review: review)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(mine && notable ? color.opacity(0.10) : Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(mine && notable ? color.opacity(0.35) : Color.primary.opacity(0.08))
+        )
+        .animation(.easeOut(duration: 0.15), value: m.ply)
+    }
+
+    /// "Mistake" for your own move; "PlayerOne blundered" or "PlayerOne · Best move" for the opponent's.
+    private func headline(_ m: MoveReview, mine: Bool) -> String {
+        if mine {
+            switch m.verdict {
+            case .brilliant: return "Brilliant!"
+            case .great: return "Great move"
+            case .best: return "Best move"
+            case .book: return "Book move"
+            default: return m.verdict.title
+            }
+        }
+        let who = controller.isLoadedGame && controller.game.tags[m.side == .white ? "White" : "Black"] == nil
+            ? "Opponent" : playerName(m.side)
+        switch m.verdict {
+        case .inaccuracy: return "\(who) played an inaccuracy"
+        case .mistake: return "\(who) made a mistake"
+        case .miss: return "\(who) missed a chance"
+        case .blunder: return "\(who) blundered"
+        case .brilliant: return "\(who) found a brilliant move"
+        case .great: return "\(who) found a great move"
+        case .book: return "\(who) played a book move"
+        default: return "\(who) played \(m.verdict == .best ? "the best move" : "a \(m.verdict.title.lowercased()) move")"
+        }
+    }
+
+    /// A labelled move chip, e.g. "Best move  9...♔d8".
+    private func movePill(_ label: String, _ moves: String, tint: Color) -> some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            Figurines.text(moves, size: 13.5, bold: true, enabled: figurines)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Capsule().fill(tint.opacity(0.14)))
+                .overlay(Capsule().strokeBorder(tint.opacity(0.35)))
+        }
+    }
+
+    private func playerName(_ s: Side) -> String {
+        if let tag = controller.game.tags[s == .white ? "White" : "Black"], !tag.isEmpty, tag != "?" { return tag }
+        guard !controller.isLoadedGame else { return s == .white ? "White" : "Black" }
+        return s == controller.humanSide ? "You" : controller.engineName
+    }
+
+    /// Shows the next move of class `v` by `side` after the one on the board (wrapping round).
+    private func jumpToNext(_ v: MoveVerdict, side: Side, in review: GameReview) {
+        let plies = review.moves.filter { $0.side == side && $0.verdict == v }.map(\.ply)
+        guard let first = plies.first else { return }
+        let current = controller.shownPly - 1
+        controller.goTo(ply: (plies.first { $0 > current } ?? first) + 1)
+    }
+
     // MARK: Move by move
 
+    /// The AI's comment on this move, under the facts. While the move-by-move review is being
+    /// written, the board follows it, so the comment streams in here.
     @ViewBuilder
-    private func walkSection(_ review: GameReview, side: Side, level: ReviewLevel) -> some View {
-        let chapters = ReviewPrompts.chapters(review: review, game: controller.game, level: level)
+    private func aiNote(_ m: MoveReview, review: GameReview) -> some View {
         let w = writer.walkthrough
-        VStack(alignment: .leading, spacing: 14) {
-            switch writer.state {
-            case .writingChapter(let i, let n, _):
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Writing part \(i + 1) of \(n)…")
-                        .font(.system(size: 12))
+        let note = w?.note(m.ply)
+        let writingThis = writer.writingPly == m.ply
+        let chapter = ReviewPrompts.chapters(review: review, game: controller.game, level: controller.reviewLevel)
+            .first { $0.plies.lowerBound == m.ply }
+        let overview = chapter.flatMap { w?.overview($0.index) }
+        if note != nil || overview != nil || writingThis {
+            VStack(alignment: .leading, spacing: 8) {
+                Divider()
+                if let overview {
+                    Text(overview)
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Stop") { writer.stop() }
-                        .buttonStyle(PillButtonStyle(compact: true))
-                }
-            case .writing:
-                Text("Writing the key moments first…")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            case .failed(let message):
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.accent)
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        Button("Try again") { walk(review, fresh: false) }
-                            .buttonStyle(PillButtonStyle(compact: true))
-                        SettingsLink { Text("Open Settings") }
-                            .buttonStyle(.link)
-                            .font(.system(size: 11.5))
-                    }
                 }
-            case .idle:
-                if w?.complete == true {
-                    HStack(spacing: 8) {
-                        Button { copyMarkdown(review) } label: { Label("Copy", systemImage: "doc.on.doc") }
-                            .buttonStyle(PillButtonStyle(compact: true))
-                        Button { saveMarkdown(review) } label: { Label("Save…", systemImage: "square.and.arrow.down") }
-                            .buttonStyle(PillButtonStyle(compact: true))
-                        Spacer()
-                        Button("Rewrite") { walk(review, fresh: true) }
-                            .buttonStyle(.link)
-                            .font(.system(size: 11))
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Button { walk(review, fresh: false) } label: {
-                            Label(w == nil ? "Write move-by-move review" : "Finish the review", systemImage: "text.book.closed")
-                        }
-                        .buttonStyle(PillButtonStyle(prominent: true, compact: true))
-                        Text(walkEstimate(chapters, level: level))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                if let note, !note.isEmpty {
+                    Label {
+                        Text(note)
+                            .font(.system(size: 13.5))
+                            .lineSpacing(3)
+                            .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "sparkles").foregroundStyle(Theme.accent)
+                    }
+                    let unknown = writingThis ? [] : ReviewPrompts.unknownMoves(in: note, allowed: knownMoves(review))
+                    if !unknown.isEmpty {
+                        Label("Unverified: \(unknown.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.orange)
+                            .help("Not in Stockfish's analysis")
+                    }
+                } else if writingThis {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Writing…").font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                 }
             }
+        }
+    }
 
-            ForEach(chapters, id: \.index) { ch in
-                let writingThis: Bool = { if case .writingChapter(ch.index, _, _) = writer.state { true } else { false } }()
-                if writingThis || w?.overview(ch.index) != nil || ch.plies.contains(where: { w?.note($0) != nil }) {
-                    chapterView(ch, review: review, side: side, walkthrough: w, known: knownMoves(review))
+    /// Explain with AI, its progress, and Copy / Save / Rewrite when it's done.
+    @ViewBuilder
+    private func aiControls(_ review: GameReview) -> some View {
+        let w = writer.walkthrough
+        switch writer.state {
+        case .writingChapter(let i, let n, _):
+            HStack(spacing: 8) {
+                ProgressView(value: Double(i), total: Double(max(n, 1)))
+                    .tint(Theme.accent)
+                Text("Explaining · part \(i + 1) of \(n)")
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Button("Stop") { writer.stop() }
+                    .buttonStyle(PillButtonStyle(compact: true))
+            }
+        case .writing:
+            ProgressView().controlSize(.small)
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: 6) {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Button("Try again") { walk(review, fresh: false) }
+                        .buttonStyle(PillButtonStyle(compact: true))
+                    SettingsLink { Text("Open Settings") }
+                        .buttonStyle(.link)
+                        .font(.system(size: 11.5))
+                }
+            }
+        case .idle:
+            if w?.complete == true {
+                HStack(spacing: 8) {
+                    Button { copyMarkdown(review) } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        .buttonStyle(PillButtonStyle(compact: true))
+                    Button { saveMarkdown(review) } label: { Label("Save…", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(PillButtonStyle(compact: true))
+                    Spacer()
+                    Button("Rewrite") { walk(review, fresh: true) }
+                        .buttonStyle(.link)
+                        .font(.system(size: 11))
+                }
+            } else {
+                VStack(spacing: 6) {
+                    Button { walk(review, fresh: false) } label: {
+                        Label(w == nil ? "Explain with AI" : "Continue explaining", systemImage: "sparkles")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    Text(walkEstimate(ReviewPrompts.chapters(review: review, game: controller.game, level: controller.reviewLevel),
+                                      level: controller.reviewLevel))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -238,54 +474,6 @@ struct ReviewTab: View {
     /// Moves the AI may mention: the game's, plus Stockfish's better moves and replies.
     private func knownMoves(_ review: GameReview) -> Set<String> {
         Set(controller.game.sans + review.moves.flatMap { ($0.best?.sans.prefix(1) ?? []) + ($0.reply?.sans.prefix(1) ?? []) })
-    }
-
-    private func chapterView(_ ch: ReviewPrompts.Chapter, review: GameReview, side: Side, walkthrough w: AIWalkthrough?,
-                             known: Set<String>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(ch.title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            if let o = w?.overview(ch.index) {
-                Text(o)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(ch.plies), id: \.self) { ply in
-                if let note = w?.note(ply) { moveRow(ply, note: note, review: review, side: side, known: known) }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.03)))
-    }
-
-    private func moveRow(_ ply: Int, note: String, review: GameReview, side: Side, known: Set<String>) -> some View {
-        let m = review.moves[safe: ply]
-        let mine = m?.side == side
-        let shown = controller.shownPly == ply + 1
-        let label = ReviewPrompts.label(ply, controller.game)
-        let unknown = ReviewPrompts.unknownMoves(in: note, allowed: known)
-        return VStack(alignment: .leading, spacing: 2) {
-            (Figurines.text(label, size: 12.5, bold: true, enabled: figurines)
-                .foregroundColor(mine ? .primary : .secondary)
-             + Text(m?.verdict.symbol ?? "").bold().foregroundColor(m.map { VerdictMark.color($0.verdict) } ?? .secondary)
-             + Text("  " + note))
-                .font(.system(size: 12.5))
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-            if !unknown.isEmpty {
-                Text("⚠ Unverified: \(unknown.joined(separator: ", "))")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
-            }
-        }
-        .padding(.vertical, 3).padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 5).fill(shown ? Color.accentColor.opacity(0.10) : .clear))
-        .contentShape(Rectangle())
-        .onTapGesture { controller.goTo(ply: ply + 1) }   // the position after the move
     }
 
     /// Rough time for the whole move-by-move review with a local model (~17 tokens/s, ~60% of the limit).
@@ -300,227 +488,10 @@ struct ReviewTab: View {
                     level: controller.reviewLevel, fresh: fresh)
     }
 
-    private func accuracyRow(_ review: GameReview) -> some View {
-        HStack(spacing: 10) {
-            ForEach([Side.white, .black], id: \.self) { s in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s == .white ? "White" : "Black")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Text(review.accuracy(for: s).map { String(format: "%.0f%%", $0) } ?? "–")
-                        .font(.system(size: 20, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                    HStack(spacing: 6) {
-                        ForEach([MoveVerdict.blunder, .mistake, .inaccuracy], id: \.self) { v in
-                            HStack(spacing: 1) {
-                                Text("\(review.count(v, for: s))").monospacedDigit()
-                                VerdictMark(verdict: v)
-                            }
-                        }
-                    }
-                    .font(.system(size: 11))
-                }
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(s == controller.reviewSide ? 0.06 : 0.025)))
-            }
-        }
-    }
-
-    private func momentCard(_ m: MoveReview, level: ReviewLevel) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Figurines.text(moveLabel(m.ply, m.san), size: 14, bold: true, enabled: figurines)
-                VerdictMark(verdict: m.verdict).font(.system(size: 14, weight: .bold))
-                Text(m.verdict.title)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(VerdictMark.color(m.verdict))
-                if m.flags.contains(.missedMate) {
-                    Text("missed mate")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
-                Spacer(minLength: 0)
-                if level != .beginner {
-                    Text("\(m.scoreBefore.text) → \(m.scoreAfter.text)")
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if let best = m.best, !best.sans.isEmpty {
-                factRow("Better", line(best.sans, from: m.ply, length: level == .beginner ? 1 : 4))
-            }
-            if let reply = m.reply, !reply.sans.isEmpty {
-                factRow("Allows", line(reply.sans, from: m.ply + 1, length: level == .beginner ? 1 : 3))
-            }
-            if level == .beginner {
-                Text("Winning chance \(Int(m.winBefore.rounded()))% → \(Int(m.winAfter.rounded()))%")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-            momentNote(m, level: level)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(VerdictMark.color(m.verdict).opacity(0.06)))
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(VerdictMark.color(m.verdict)).frame(width: 3).padding(.vertical, 6)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { controller.goTo(ply: m.ply) }   // the position before the move
-    }
-
-    // MARK: AI
-
-    private var modelName: String {
-        let m = AISettings.model
-        return m.isEmpty ? "the local AI" : String(m.split(separator: "/").last ?? Substring(m))
-    }
-
-    @ViewBuilder
-    private func aiSection(_ review: GameReview, side: Side, level: ReviewLevel, moments: [MoveReview]) -> some View {
-        let e = writer.explanation
-        VStack(alignment: .leading, spacing: 10) {
-            if let summary = e?.summary, !summary.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Coach's summary", systemImage: "sparkles")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                    let parsed = ReviewPrompts.parseSummary(summary)
-                    Text(parsed.summary)
-                        .font(.system(size: 12.5))
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !parsed.practise.isEmpty {
-                        Text("What to practise")
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.top, 2)
-                        ForEach(Array(parsed.practise.enumerated()), id: \.offset) { _, p in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text("•").foregroundStyle(.secondary)
-                                Text(p).fixedSize(horizontal: false, vertical: true)
-                            }
-                            .font(.system(size: 12.5))
-                        }
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.06)))
-            }
-
-            switch writer.state {
-            case .writing(let ply, let thinking):
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(writingText(ply: ply, thinking: thinking, moments: moments))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Stop") { writer.stop() }
-                        .buttonStyle(PillButtonStyle(compact: true))
-                }
-            case .writingChapter:
-                Text("Writing the move-by-move review first…")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            case .failed(let message):
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.accent)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        Button("Try again") { explain(review, fresh: false) }
-                            .buttonStyle(PillButtonStyle(compact: true))
-                        SettingsLink { Text("Open Settings") }
-                            .buttonStyle(.link)
-                            .font(.system(size: 11.5))
-                    }
-                }
-            case .idle:
-                if e?.complete == true {
-                    HStack(spacing: 8) {
-                        Button { copyMarkdown(review) } label: { Label("Copy", systemImage: "doc.on.doc") }
-                            .buttonStyle(PillButtonStyle(compact: true))
-                        Button { saveMarkdown(review) } label: { Label("Save…", systemImage: "square.and.arrow.down") }
-                            .buttonStyle(PillButtonStyle(compact: true))
-                        Spacer()
-                        Button("Rewrite") { explain(review, fresh: true) }
-                            .buttonStyle(.link)
-                            .font(.system(size: 11))
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Button { explain(review, fresh: false) } label: {
-                            Label(e == nil ? "Explain with AI" : "Finish explaining", systemImage: "sparkles")
-                        }
-                        .buttonStyle(PillButtonStyle(prominent: true, compact: true))
-                    }
-                }
-            }
-        }
-    }
-
-    private func writingText(ply: Int?, thinking: Bool, moments: [MoveReview]) -> String {
-        let what: String
-        if let ply, let i = moments.firstIndex(where: { $0.ply == ply }) {
-            what = "moment \(i + 1) of \(moments.count)"
-        } else {
-            what = "the summary"
-        }
-        return "Writing \(what)…"
-    }
-
-    private func explain(_ review: GameReview, fresh: Bool) {
-        writer.explain(review: review, game: controller.game, side: controller.reviewSide,
-                       level: controller.reviewLevel, fresh: fresh)
-    }
-
-    @ViewBuilder
-    private func momentNote(_ m: MoveReview, level: ReviewLevel) -> some View {
-        let note = writer.explanation?.note(m.ply)
-        let writingThis: Bool = { if case .writing(m.ply, _) = writer.state { true } else { false } }()
-        if let note, !note.isEmpty {
-            let parts = ReviewPrompts.parseNote(note)
-            Divider().padding(.vertical, 2)
-            VStack(alignment: .leading, spacing: 5) {
-                if !parts.why.isEmpty { Text(parts.why) }
-                if !parts.better.isEmpty {
-                    (Text("Better: ").fontWeight(.semibold) + Text(parts.better))
-                }
-                if !parts.tip.isEmpty {
-                    Label { Text("Next time: ").fontWeight(.semibold) + Text(parts.tip) } icon: {
-                        Image(systemName: "lightbulb").foregroundStyle(.orange)
-                    }
-                }
-            }
-            .font(.system(size: 12.5))
-            .lineSpacing(2)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            if !writingThis {
-                let card = ReviewPrompts.card(for: m, game: controller.game, level: level)
-                let unknown = ReviewPrompts.unknownMoves(in: note, allowed: card.moves)
-                if !unknown.isEmpty {
-                    Label("Unverified: \(unknown.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.orange)
-                        .help("Not in Stockfish's analysis")
-                }
-            }
-        } else if writingThis {
-            Divider().padding(.vertical, 2)
-            Text("…").font(.system(size: 12.5)).foregroundStyle(.secondary)
-        }
-    }
 
     private func markdown(_ review: GameReview) -> String {
         ReviewWriter.markdown(review: review, game: controller.game, side: controller.reviewSide,
-                              level: controller.reviewLevel, explanation: writer.explanation,
+                              level: controller.reviewLevel, explanation: nil,
                               walkthrough: writer.walkthrough)
     }
 
@@ -536,17 +507,6 @@ struct ReviewTab: View {
         panel.nameFieldStringValue = "Review \(white) - \(black).md"
         if panel.runModal() == .OK, let url = panel.url {
             try? markdown(review).write(to: url, atomically: true, encoding: .utf8)
-        }
-    }
-
-    private func factRow(_ label: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading)
-            Figurines.text(text, size: 12.5, enabled: figurines)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -574,7 +534,7 @@ struct ReviewTab: View {
     }
 }
 
-/// "?!", "?" or "??" in its colour.
+/// The annotation symbol ("!!", "?!", "??"…) in its class colour, for move lists.
 struct VerdictMark: View {
     let verdict: MoveVerdict
 
@@ -582,12 +542,75 @@ struct VerdictMark: View {
         Text(verdict.symbol).foregroundStyle(Self.color(verdict))
     }
 
+    /// Class colours, close to the ones players know from chess.com.
     static func color(_ v: MoveVerdict) -> Color {
         switch v {
-        case .inaccuracy: return Color(hex: 0xD4A017)
-        case .mistake: return Color(hex: 0xE0701C)
-        case .blunder: return Color(hex: 0xD0312D)
-        default: return .secondary
+        case .brilliant: return Color(hex: 0x1BACA6)
+        case .great: return Color(hex: 0x5B8BB0)
+        case .best: return Color(hex: 0x81B64C)
+        case .excellent: return Color(hex: 0x96BC4B)
+        case .good: return Color(hex: 0x95AF8A)
+        case .book: return Color(hex: 0xA88865)
+        case .inaccuracy: return Color(hex: 0xE6B422)
+        case .mistake: return Color(hex: 0xF08A3C)
+        case .miss: return Color(hex: 0xEE6B5B)
+        case .blunder: return Color(hex: 0xD63A2F)
         }
+    }
+}
+
+extension MoveVerdict {
+    /// Worth a label on its own: Brilliant, Great, Best and the errors. Excellent, Good and Book
+    /// moves are counted but not labelled one by one, so the labels keep their meaning.
+    var isNotable: Bool { ![.excellent, .good, .book].contains(self) }
+}
+
+/// A round badge for a move class: colour plus symbol or icon.
+struct VerdictBadge: View {
+    let verdict: MoveVerdict
+    var size: CGFloat = 18
+
+    var body: some View {
+        Circle()
+            .fill(VerdictMark.color(verdict))
+            .frame(width: size, height: size)
+            .overlay { glyph.foregroundStyle(.white) }
+    }
+
+    @ViewBuilder private var glyph: some View {
+        switch verdict {
+        case .best: Image(systemName: "star.fill").font(.system(size: size * 0.5, weight: .bold))
+        case .excellent: Image(systemName: "hand.thumbsup.fill").font(.system(size: size * 0.48, weight: .bold))
+        case .good: Image(systemName: "checkmark").font(.system(size: size * 0.48, weight: .heavy))
+        case .book: Image(systemName: "book.fill").font(.system(size: size * 0.46, weight: .bold))
+        case .miss: Image(systemName: "xmark").font(.system(size: size * 0.46, weight: .heavy))
+        default:
+            Text(verdict.symbol)
+                .font(.system(size: size * (verdict.symbol.count > 1 ? 0.46 : 0.58), weight: .heavy, design: .rounded))
+                .tracking(-0.5)
+        }
+    }
+}
+
+/// The rounded panel behind review sections.
+private struct Card: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(Color(nsColor: .controlBackgroundColor))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+    }
+}
+
+/// A small grey capsule with an evaluation, e.g. "+5.46" or "+1.38 → +2.96".
+private struct EvalPill: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(Color.primary.opacity(0.07)))
     }
 }

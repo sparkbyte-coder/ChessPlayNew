@@ -3,21 +3,24 @@ import Testing
 @testable import ChessCore
 
 @Suite struct ReviewTests {
-    @Test func winPercentMatchesLichess() {
+    @Test func winPercentCurve() {
         #expect(EngineScore.winPercent(cp: 0) == 50)
-        #expect(abs(EngineScore.winPercent(cp: 100) - 59.10) < 0.01)
-        #expect(abs(EngineScore.winPercent(cp: -300) - 24.89) < 0.01)
+        #expect(abs(EngineScore.winPercent(cp: 100) - 63.41) < 0.01)
+        #expect(abs(EngineScore.winPercent(cp: -300) - 16.12) < 0.01)
         #expect(EngineScore(mate: 3).whiteWin == 100)
         #expect(EngineScore(mate: -2).win(for: .black) == 100)
         #expect(EngineScore(finishedWith: nil).whiteWin == 50)
     }
 
     @Test func verdictThresholds() {
+        #expect(MoveVerdict.forDrop(1.9) == .excellent)
         #expect(MoveVerdict.forDrop(4.9) == .good)
         #expect(MoveVerdict.forDrop(5) == .inaccuracy)
         #expect(MoveVerdict.forDrop(10) == .mistake)
-        #expect(MoveVerdict.forDrop(15) == .blunder)
-        #expect(MoveVerdict.blunder > .mistake && MoveVerdict.mistake > .inaccuracy)
+        #expect(MoveVerdict.forDrop(19.9) == .mistake)
+        #expect(MoveVerdict.forDrop(20) == .blunder)
+        #expect(MoveVerdict.blunder > .miss && MoveVerdict.miss > .mistake && MoveVerdict.mistake > .inaccuracy)
+        #expect(MoveVerdict.inaccuracy.isError && !MoveVerdict.book.isError && !MoveVerdict.brilliant.isError)
     }
 
     @Test func scoreText() {
@@ -79,5 +82,64 @@ import Testing
         let (_, review) = try scholarsMate()
         let data = try JSONEncoder().encode(review)
         #expect(try JSONDecoder().decode(GameReview.self, from: data) == review)
+    }
+
+    /// Simple evaluations for every position, with `overrides` for chosen ones.
+    func evals(_ game: Game, _ overrides: [Int: PositionEval]) -> [PositionEval] {
+        game.positions.indices.map { i in
+            overrides[i] ?? PositionEval(score: EngineScore(cp: 20), lines: [])
+        }
+    }
+
+    @Test func sacrificeThatWorksIsBrilliant() throws {
+        // Légal's trap: 5.Nxe5!! gives the queen; 5...Bxd1 6.Bxf7+ Ke7 7.Nd5#.
+        let game = try Game.load("1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5")
+        let p = game.positions
+        let review = GameReview(game: game, evals: evals(game, [
+            8: PositionEval(score: EngineScore(cp: 300), lines: [EngineLine(score: EngineScore(cp: 300), uci: ["f3e5"], from: p[8])]),
+            9: PositionEval(score: EngineScore(cp: 300), lines: [EngineLine(score: EngineScore(cp: 300),
+                                                                            uci: ["g4d1", "c4f7", "e8e7", "c3d5"], from: p[9])]),
+        ]))
+        #expect(review.moves[8].flags.contains(.sacrifice))
+        #expect(review.moves[8].verdict == .brilliant)
+        #expect(review.count(.brilliant, for: .white) == 1)
+    }
+
+    @Test func lettingMateGoIsAMiss() throws {
+        // After 3...Nf6?? White has Qxf7# but plays 4.Qf3 and is still better.
+        let game = try Game.load("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qf3")
+        let p = game.positions
+        let review = GameReview(game: game, evals: evals(game, [
+            5: PositionEval(score: EngineScore(cp: 10), lines: [EngineLine(score: EngineScore(cp: 10), uci: ["g7g6"], from: p[5])]),
+            6: PositionEval(score: EngineScore(mate: 1), lines: [EngineLine(score: EngineScore(mate: 1), uci: ["h5f7"], from: p[6])]),
+            7: PositionEval(score: EngineScore(cp: 60), lines: []),
+        ]))
+        #expect(review.moves[5].verdict == .blunder)       // Nf6?? allowed mate
+        #expect(review.moves[6].flags.contains(.missedMate))
+        #expect(review.moves[6].verdict == .miss)
+    }
+
+    @Test func chessComGameLostOnTime() throws {
+        let pgn = """
+        [Event "Live Chess"]
+        [Site "Chess.com"]
+        [White "PlayerOne"]
+        [Black "PlayerTwo"]
+        [Result "1-0"]
+        [Termination "PlayerOne won on time"]
+
+        1. e4 {[%clk 0:09:48.1][%timestamp
+        119]} 1... e5 {[%clk 0:09:52.4]} 2. Nf3 {[%clk 0:09:47.5]} 2... Nc6 3. Bc4 1-0
+        """
+        var game = try Game.load(pgn)
+        #expect(game.moves.count == 5)
+        #expect(game.result == .recorded(winner: .white, reason: "on time"))
+        #expect(game.result.description == "White won on time")
+        #expect(game.result.pgn == "1-0")
+        // Taking a move back reopens the game.
+        game.truncate(toPly: 4)
+        #expect(game.result == .ongoing)
+        #expect(Game.endReason("Game drawn by agreement") == "by agreement")
+        #expect(Game.endReason("Time forfeit") == "on time")
     }
 }

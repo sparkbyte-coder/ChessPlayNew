@@ -50,6 +50,8 @@ final class ReviewWriter: ObservableObject {
     @Published private(set) var explanation: AIExplanation?
     /// The move-by-move review written so far for the selection.
     @Published private(set) var walkthrough: AIWalkthrough?
+    /// The move the move-by-move review is writing about now (the board follows it).
+    @Published private(set) var writingPly: Int?
     private var selection = ""
     private var key = ""
     private var task: Task<Void, Never>?
@@ -84,6 +86,7 @@ final class ReviewWriter: ObservableObject {
     func stop() {
         task?.cancel()
         task = nil
+        writingPly = nil
         if isWriting { state = .idle }
     }
 
@@ -154,6 +157,7 @@ final class ReviewWriter: ObservableObject {
                 }
                 for ch in chapters where walkthrough?.doneChapters.contains(ch.index) != true {
                     state = .writingChapter(index: ch.index, count: chapters.count, thinking: false)
+                    writingPly = ch.plies.lowerBound
                     let card = ReviewPrompts.chapterCard(ch, review: review, game: game, side: side, level: level)
                     let tokens = ReviewPrompts.chapterMaxTokens(level, plies: ch.plies.count)
                     let text = try await stream(client, model: model, system: system, user: card.text,
@@ -166,6 +170,7 @@ final class ReviewWriter: ObservableObject {
                 }
                 walkthrough?.complete = true
                 if let w = walkthrough { ReviewStore.saveWalkthrough(w, key: key) }
+                writingPly = nil
                 state = .idle
             } catch {
                 // A chapter cut off by Stop or an error is removed, so the next run writes it again.
@@ -175,6 +180,7 @@ final class ReviewWriter: ObservableObject {
                     for ply in ch.plies { walkthrough?.notes[String(ply)] = nil }
                 }
                 if let w = walkthrough { ReviewStore.saveWalkthrough(w, key: key) }
+                writingPly = nil
                 state = error is CancellationError ? .idle : .failed(error.localizedDescription)
             }
         }
@@ -184,6 +190,7 @@ final class ReviewWriter: ObservableObject {
         let (overview, notes) = ReviewPrompts.parseChapter(text, chapter: ch, game: game)
         if !overview.isEmpty { walkthrough?.overviews[String(ch.index)] = overview }
         for (ply, note) in notes { walkthrough?.notes[String(ply)] = note }
+        if let last = notes.keys.max(), isWriting, last > (writingPly ?? -1) { writingPly = last }
     }
 
     /// The saved server and model. If none is saved yet (Settings never opened), finds the

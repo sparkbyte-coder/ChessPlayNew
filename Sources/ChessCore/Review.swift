@@ -35,10 +35,12 @@ public struct EngineScore: Codable, Sendable, Equatable {
         return side == .white ? mate > 0 : mate < 0
     }
 
-    /// Lichess: 50 + 50 · (2 / (1 + e^(−0.00368208 · cp)) − 1).
+    /// Lichess's curve, 50 + 50 · (2 / (1 + e^(−k · cp)) − 1), but steeper (k = 0.0055 instead
+    /// of 0.00368): calibrated so accuracy and move classes come close to chess.com's Game Review.
+    public static let winCurve = 0.0055
     public static func winPercent(cp: Int) -> Double {
         let c = Double(max(-1000, min(1000, cp)))
-        return 50 + 50 * (2 / (1 + exp(-0.00368208 * c)) - 1)
+        return 50 + 50 * (2 / (1 + exp(-winCurve * c)) - 1)
     }
 
     /// Short text like "+1.25", "−0.40", "M3", "−M2".
@@ -86,17 +88,23 @@ public struct PositionEval: Codable, Sendable, Equatable {
     }
 }
 
+/// How good a move was, best first, in the style of chess.com's Game Review.
 public enum MoveVerdict: String, Codable, Sendable, Comparable, CaseIterable {
-    case best, good, inaccuracy, mistake, blunder
+    case brilliant, great, best, excellent, good, book, inaccuracy, mistake, miss, blunder
 
     private var rank: Int { Self.allCases.firstIndex(of: self)! }
     public static func < (a: Self, b: Self) -> Bool { a.rank < b.rank }
 
-    /// "?!", "?", "??" or "".
+    /// Inaccuracy or worse.
+    public var isError: Bool { self >= .inaccuracy }
+
+    /// Annotation symbol: "!!", "!", "?!", "?", "??", or "" for the quiet classes.
     public var symbol: String {
         switch self {
+        case .brilliant: return "!!"
+        case .great: return "!"
         case .inaccuracy: return "?!"
-        case .mistake: return "?"
+        case .mistake, .miss: return "?"
         case .blunder: return "??"
         default: return ""
         }
@@ -104,17 +112,23 @@ public enum MoveVerdict: String, Codable, Sendable, Comparable, CaseIterable {
 
     public var title: String {
         switch self {
+        case .brilliant: return "Brilliant"
+        case .great: return "Great"
         case .best: return "Best"
+        case .excellent: return "Excellent"
         case .good: return "Good"
+        case .book: return "Book"
         case .inaccuracy: return "Inaccuracy"
         case .mistake: return "Mistake"
+        case .miss: return "Miss"
         case .blunder: return "Blunder"
         }
     }
 
-    /// Lichess thresholds on the drop in winning chance (percentage points).
+    /// Thresholds on the drop in winning chance (percentage points) for a move that isn't
+    /// Stockfish's first choice: 2 / 5 / 10 / 20, as chess.com's expected-points bands.
     public static func forDrop(_ drop: Double) -> MoveVerdict {
-        drop >= 15 ? .blunder : drop >= 10 ? .mistake : drop >= 5 ? .inaccuracy : .good
+        drop >= 20 ? .blunder : drop >= 10 ? .mistake : drop >= 5 ? .inaccuracy : drop >= 2 ? .good : .excellent
     }
 }
 
@@ -125,6 +139,8 @@ public enum MoveFlag: String, Codable, Sendable {
     case onlyMove
     /// A forced mate was there and this move let it go.
     case missedMate
+    /// Gives up material (net, after Stockfish's best reply line) for a good position.
+    case sacrifice
 }
 
 public struct MoveReview: Codable, Sendable, Equatable {
@@ -189,6 +205,10 @@ public struct GameReview: Codable, Sendable, Equatable {
     /// Stockfish's evaluation of every position (one more than moves).
     public let positions: [PositionEval]
     public let engine: String
+    /// Version of the move classification; saved reviews from another version don't load
+    /// and are redone.
+    public let classification: Int
+    public static let classificationVersion = 5
     /// Typical (median) depth reached per position; 0 for a quick timed check.
     /// (Reviews saved before depth was recorded don't load and are redone.)
     public let depth: Int
@@ -199,6 +219,7 @@ public struct GameReview: Codable, Sendable, Equatable {
         self.positions = evals
         self.engine = engine
         self.depth = depth
+        self.classification = Self.classificationVersion
         var out: [MoveReview] = []
         for i in 0..<game.moves.count {
             let before = evals[i], after = evals[i + 1]
@@ -215,14 +236,38 @@ public struct GameReview: Codable, Sendable, Equatable {
             if before.score.hasMate(for: mover), !after.score.hasMate(for: mover), after.score.win(for: mover) < 100 {
                 flags.insert(.missedMate)
             }
-            if isBest, before.lines.count >= 2,
+            // The only good move: not a plain recapture, and not in a position that's won anyway.
+            let recapture = i > 0 && game.moves[i].to == game.moves[i - 1].to && game.positions[i - 1].isCapture(game.moves[i - 1])
+            if isBest, !recapture, winBefore < 90, before.lines.count >= 2,
                before.lines[0].score.win(for: mover) - before.lines[1].score.win(for: mover) >= 15 {
                 flags.insert(.onlyMove)
             }
 
+            // Gave up material for nothing visible right away, yet kept a good position.
+            let playedLine = [played] + (after.lines.first?.uci ?? [])
+            let materialNow = ReviewPrompts.material(game.positions[i], mover)
+                - ReviewPrompts.material(game.positions[i], mover.opposite)
+            // (Not when already completely winning, unless the sacrifice forces mate.)
+            if drop < 2, winAfter >= 50, winBefore < 97 || after.score.hasMate(for: mover),
+               ReviewPrompts.settledMaterial(playedLine, from: game.positions[i], for: mover) <= materialNow - 2 {
+                flags.insert(.sacrifice)
+            }
+            // The opponent's last move was a blunder this move could punish.
+            let opponentErred = out.last.map { $0.verdict == .blunder } ?? false
+
             var verdict: MoveVerdict = isBest ? .best : MoveVerdict.forDrop(drop)
-            if flags.contains(.book) { verdict = min(verdict, .good) }
-            if flags.contains(.missedMate) { verdict = max(verdict, .mistake) }
+            if flags.contains(.book) {
+                verdict = verdict.isError ? verdict : .book
+            } else if flags.contains(.sacrifice) {
+                verdict = .brilliant
+            } else if flags.contains(.onlyMove) {
+                verdict = .great
+            }
+            // A miss: let a mate or the opponent's error go, without ending up worse.
+            if winAfter >= 45,
+               flags.contains(.missedMate) || (verdict.isError && opponentErred && winBefore >= 60) {
+                verdict = .miss
+            }
 
             let accuracy = isBest ? 100 : max(0, min(100, 103.1668 * exp(-0.04354 * drop) - 3.1669))
             out.append(MoveReview(
@@ -234,10 +279,15 @@ public struct GameReview: Codable, Sendable, Equatable {
         moves = out
     }
 
-    /// Mean move accuracy for `side`, or nil if it made no moves.
+    /// Game accuracy for `side` (0…100), or nil if it made no moves: the average of the
+    /// arithmetic and harmonic means of the move accuracies, as Lichess does, so a few big
+    /// errors weigh more than many small ones.
     public func accuracy(for side: Side) -> Double? {
         let a = moves.filter { $0.side == side }.map(\.accuracy)
-        return a.isEmpty ? nil : a.reduce(0, +) / Double(a.count)
+        guard !a.isEmpty else { return nil }
+        let mean = a.reduce(0, +) / Double(a.count)
+        let harmonic = Double(a.count) / a.reduce(0) { $0 + 1 / max($1, 1) }
+        return (mean + harmonic) / 2
     }
 
     /// Counts of inaccuracies, mistakes and blunders for `side`.

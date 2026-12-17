@@ -14,8 +14,13 @@ struct HomeView: View {
     var body: some View {
         let prepared = controller.preparedStart()
         let custom = controller.settings.startFrom == .custom
+        // A pasted game that has ended is opened for review: you pick whose side you were.
+        let finished: Game? = {
+            guard custom, case .success(let g) = prepared, g.result.isOver, !g.moves.isEmpty else { return nil }
+            return g
+        }()
         let toMove: Side? = {
-            guard custom, case .success(let g) = prepared else { return nil }
+            guard custom, finished == nil, case .success(let g) = prepared else { return nil }
             return g.current.sideToMove
         }()
         let ready: Bool = { if case .success = prepared { return true }; return false }()
@@ -29,7 +34,7 @@ struct HomeView: View {
                         HStack(alignment: .top, spacing: 40) {
                             VStack(alignment: .leading, spacing: 26) {
                                 startFromSection(prepared, custom: custom)
-                                playAsSection(custom: custom, toMove: toMove)
+                                playAsSection(custom: custom, toMove: toMove, finished: finished)
                             }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
 
@@ -56,6 +61,15 @@ struct HomeView: View {
         // A loaded position already says whose turn it is: default to playing that side.
         .onChange(of: toMove, initial: true) { _, side in
             if let side { controller.settings.colour = side == .white ? .white : .black }
+        }
+        // A finished game with one of your names in it: review from your side.
+        .onChange(of: finished.map { "\($0.tags["White"] ?? "")|\($0.tags["Black"] ?? "")" }, initial: true) { _, _ in
+            guard let g = finished else { return }
+            if let side = controller.mySide(in: g) {
+                controller.settings.colour = side == .white ? .white : .black
+            } else if controller.settings.colour != .black {
+                controller.settings.colour = .white
+            }
         }
     }
 
@@ -86,12 +100,14 @@ struct HomeView: View {
         }
     }
 
-    private func playAsSection(custom: Bool, toMove: Side?) -> some View {
+    private func playAsSection(custom: Bool, toMove: Side?, finished: Game?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: custom ? "You play" : "Play as")
+            SectionLabel(title: finished != nil ? "Review as" : custom ? "You play" : "Play as")
             HStack(spacing: 10) {
-                ColourTile(controller: controller, side: .white, toMove: toMove == .white)
-                ColourTile(controller: controller, side: .black, toMove: toMove == .black)
+                ColourTile(controller: controller, side: .white, toMove: toMove == .white,
+                           name: finished.flatMap { playerName($0, .white) })
+                ColourTile(controller: controller, side: .black, toMove: toMove == .black,
+                           name: finished.flatMap { playerName($0, .black) })
                 if !custom {
                     ColourTile(controller: controller, choice: .random) {
                         ZStack {
@@ -102,8 +118,8 @@ struct HomeView: View {
                     }
                 }
             }
-            .disabled(custom && toMove == nil)
-            .opacity(custom && toMove == nil ? 0.5 : 1)
+            .disabled(custom && toMove == nil && finished == nil)
+            .opacity(custom && toMove == nil && finished == nil ? 0.5 : 1)
         }
     }
 
@@ -181,6 +197,8 @@ struct HomeView: View {
     @ViewBuilder
     private func status(_ prepared: Result<Game, Error>) -> some View {
         switch prepared {
+        case .success(let g) where g.result.isOver && !g.moves.isEmpty:
+            StatusPill(text: "Game loaded · \(g.result.description)", icon: "checkmark.circle.fill", color: Color(hex: 0x2E9D5B))
         case .success(let g):
             let side = g.current.sideToMove == .white ? "White" : "Black"
             let what: String = {
@@ -197,6 +215,14 @@ struct HomeView: View {
                 StatusPill(text: e.localizedDescription, icon: "exclamationmark.triangle.fill", color: Theme.accent)
             }
         }
+    }
+
+    /// "PlayerOne · 908" from the PGN's White/Black and Elo tags.
+    private func playerName(_ g: Game, _ side: Side) -> String? {
+        let key = side == .white ? "White" : "Black"
+        guard let name = g.tags[key], !name.isEmpty, name != "?" else { return nil }
+        if let elo = g.tags[key + "Elo"], !elo.isEmpty, elo != "?" { return "\(name) · \(elo)" }
+        return name
     }
 
     // MARK: Stockfish
@@ -305,7 +331,11 @@ struct HomeView: View {
                 Button {
                     controller.startNewGame()
                 } label: {
-                    Label("Start Game", systemImage: "play.fill")
+                    if controller.settings.startFrom == .custom {
+                        Label("Go to Board", systemImage: "arrow.right")
+                    } else {
+                        Label("Start Game", systemImage: "play.fill")
+                    }
                 }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)

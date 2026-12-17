@@ -17,6 +17,8 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 - **Start from Endgame**: practise the basic mates, each from a **new random position every game**: Queen mate, Rook mate, Two rooks, Two bishops, and Bishop + knight (hard). You have the pieces and the first move; Stockfish defends the lone king. Positions are always fair: legal, the lone king off the edge and not in check, the kings at least three squares apart, no piece next to the lone king, bishops on opposite colours, and never mate in one.
   - **Retry** (⌘R) plays the same position again; **New position** (⇧⌘R) sets up another. Both are next to Home on the game screen.
 - **Start from Position** (FEN or PGN): choose **White** or **Black**. The side to move is picked for you and marked *to move*; pick the other side to let Stockfish move first.
+  - A **finished game** (a PGN whose Result tag says 1-0, 0-1 or ½-½, e.g. from chess.com or lichess) asks **Review as**: White or Black, with the players' names and ratings. The board opens from that side and the review starts from it. The result is taken from the PGN, with the reason from its Termination tag ("White won on time", "Draw by agreement"). ChessPlay remembers the name you pick, so your next game is opened from your side automatically.
+  - The button reads **Go to Board** instead of Start Game.
 - **Strength**: Stockfish Skill Level 0–20, shown in plain words (Beginner, Casual, Club, Strong, Expert, Master, Maximum). There is no Elo slider (see *Engine strength* below for why).
 - **Thinking time is a maximum per move**: 1 s, 2 s, 5 s, 10 s, 30 s, or **Unlimited**.
   - Stockfish decides how long to think, as it would in a real game: quick on easy moves, the full time on critical ones. It never goes over the limit.
@@ -38,50 +40,33 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 - The line under the move list shows **only the game result**, e.g. "White won by resignation", "Black won by checkmate" or "Draw by threefold repetition". It stays empty during play, apart from a small spinner while Stockfish thinks and an error if the engine can't start.
 
 ### Game review (Stockfish)
-- When a game is over, or a game was loaded from FEN / PGN, the move list box has a **Review** tab (or press **Review** under the move list).
-- Stockfish checks **every position once**, to **depth 25** with 2 lines, stopping at **4 s** per position if depth 25 isn't reached by then. Positions in the opening book get only 0.3 s (book moves are never marked). A 33-move game takes at most about 4½ minutes. The progress bar shows the position, the depth reached and the time left, with **Stop**. The review footer shows the typical depth reached.
-- Each move gets a verdict from how much it lowers the mover's **winning chance** (Lichess's formula from the eval):
+- When a game is over, or a game was loaded from FEN / PGN, the move list box has a **Review** tab (or press **Review** under the move list). It opens on a setup card: choose the side to review and **your level**, then press **Start Review** (Return).
+- Stockfish checks **every position once**, to **depth 25** with 2 lines, stopping at **4 s** per position if depth 25 isn't reached by then. Positions in the opening book get only 0.3 s. A 33-move game takes at most about 4½ minutes. The progress card shows the move and the time left, with **Stop**.
+- Every move gets a **class**, in the style of chess.com's Game Review, from how much it lowers the mover's **winning chance**. The winning chance uses Lichess's formula with a steeper curve (k = 0.0055 instead of 0.00368), calibrated on a real game so accuracy and classes land close to chess.com's (88.6 / 79.7 against chess.com's 88.5 / 79.5):
 
-  | Mark | Verdict | Winning chance lost |
+  | Badge | Class | Rule |
   |---|---|---|
-  | ?! | Inaccuracy | 5–10 % |
-  | ? | Mistake | 10–15 % |
-  | ?? | Blunder | 15 % or more |
+  | !! | Brilliant | Gives up material (net, after Stockfish's best reply) and keeps a good position; not when already completely winning, unless it forces mate |
+  | ! | Great | The best move, and the only good one (the second-best loses 15 % or more); not a plain recapture, and not when already winning (90 %+) |
+  | ★ | Best | Stockfish's first choice |
+  | 👍 | Excellent | Loses under 2 % |
+  | ✓ | Good | Loses 2–5 % |
+  | 📖 | Book | In the opening book |
+  | ?! | Inaccuracy | Loses 5–10 % |
+  | ? | Mistake | Loses 10–20 % |
+  | ✕ | Miss | Lets a forced mate go, or fails to punish the opponent's blunder (an error right after it, from 60 %+), without ending up worse than 45 % |
+  | ?? | Blunder | Loses 20 % or more |
 
-  Opening-book moves are never marked worse than *Good*. Missing a forced mate counts as at least a mistake.
-- **Accuracy** per side (Lichess-style, 0–100 %) and the count of ??, ? and ?!.
-- **Your level** (Beginner by default; Intermediate, Advanced, Super GM) decides what is shown:
-  - Beginner: the 3 worst mistakes or blunders, the better move, the reply it allows, and the winning chance before → after.
-  - Intermediate: the 5 worst mistakes or blunders, with short lines and the eval change.
-  - Advanced: up to 8 moments, inaccuracies included, with 4-move lines.
-  - Super GM: every inaccuracy or worse.
-- Pick which side to review (White / Black). Click a key moment to see the position before the move.
-- The marks also appear in the move list (e.g. ♘f6**?**).
+- **Results**: both players' **accuracy** (Lichess's game accuracy: the average of the arithmetic and harmonic means of the move accuracies, so big errors weigh more; your side is outlined), a **Move quality** table like chess.com's (Great, Best, Excellent, Mistake, Miss, Blunder, plus Brilliant when there is one; the chevron shows Good, Book and Inaccuracy; click a count to step through those moves), and a **card for the move on the board**: its class, the eval, and Stockfish's best move when it wasn't played. Only notable moves are labelled one by one (Brilliant, Great, Best and the errors): Excellent, Good and Book moves are counted but get no badge, so the labels keep their meaning. The badge sits on the move's square on the board, and the marks appear in the move list (e.g. ♘f6**?**, ♕b8+**!!**).
 - Reviews are saved (`~/Library/Application Support/ChessPlay/Reviews/`), so reopening the same game shows its review without running Stockfish again. **Analyse again** checks it again.
 
-### AI explanations (local)
-- After the Stockfish review, **Explain with AI** has the local AI (set up in Settings, ⌘,) explain each key moment at your level, then sum up the game. Nothing leaves the Mac.
-- **Stockfish decides; the AI only explains.** For each moment the app writes a *fact card* in plain words, so a small model doesn't have to work out the chess:
-  - what the move does ("the bishop on g4 takes the knight on f3"), and what the moved piece attacks afterwards, protected or not;
-  - pieces left unprotected, a missed mate, or a mate the move allows;
-  - the better move and the opponent's best answer, with Stockfish's lines spelled out in words;
-  - what the mistake costs in material compared with the better move. It's counted only at quiet points, so a half-finished exchange never counts.
-  - Beginners get the position in words ("a bit worse", "clearly worse") instead of numbers; Advanced and Super GM get evaluations and the piece list.
-- The AI answers in fixed parts, which the Review tab lays out under each moment:
-  - **Why** the move was a mistake
-  - **Better**: what the better move does
-  - **Next time**: a question to ask yourself (Beginner and Intermediate)
-  - The summary has a short honest **Coach's summary** and three **What to practise** points.
-- **⚠ check**: if the AI names a move that isn't in Stockfish's facts, the note is marked "Not from Stockfish: … Check these moves." (Plain pawn moves like "e4" aren't checked, since they look the same as squares.)
-- Text streams in as it's written. **Stop** keeps the finished notes; **Finish explaining** writes the rest. **Rewrite** starts again.
-- The explanations are saved per game, side and level. Re-running the Stockfish review deletes them, since the moments may change.
-- **Copy** / **Save…** export the whole review as Markdown.
-- If no model has been chosen yet, Explain finds LM Studio (or Ollama, or llama.cpp) and uses its loaded model.
-- Speed with Gemma 4 12B (4-bit MLX) on an M4: about 25 s for a Beginner review with 2 moments, and about 1 minute for Advanced with 4.
-
 ### Move-by-move review (local AI)
-- The Review tab switches between **Key moments** and **Move by move**. **Write move-by-move review** has the AI go through **every move of both sides**: your opponent's moves are where the threats come from.
-- The game is split into parts: the opening theory (book moves), then about 4–8 moves each. Each part has a short overview, then a comment per move. Your moves are shown in black, your opponent's in grey, with the ?! ? ?? marks. Click a move to see the position after it.
+- Below the Stockfish results, **Explain with AI** has the local AI (set up in Settings, ⌘,) go through **every move of both sides**, told from your side and at your level: your opponent's moves are where the threats come from. Nothing leaves the Mac.
+- **Stockfish decides; the AI only explains.** Each part of the game goes to the AI as a fact card in plain words (what each move does, the better move, what an error allows), so a small model doesn't have to work out the chess. If the AI names a move that isn't in Stockfish's facts, it's marked **⚠ Unverified**.
+- Text streams in as it's written. **Stop** keeps the finished parts; **Continue** writes the rest; **Rewrite** starts again. **Copy** / **Save…** export the review as Markdown.
+- The text is saved per game, side and level. Re-running the Stockfish review deletes it.
+- The comments appear in the **move card**, under Stockfish's facts for that move. While the AI writes, the board steps to the move it is writing about, so you watch the comment stream in on the right move. Afterwards, step through the game (arrows, move list or a count in the table) to read each comment.
+- The game is split into parts: the opening theory (book moves), then about 4–8 moves each. Each part has a short overview, shown on its first move, then a comment per move.
 - **More help for lower levels:**
 
   | Level | Moves per part | Per move |
@@ -202,7 +187,7 @@ ChessPlay/
 │       │   ├── BoardView.swift       Board, pieces, arrow, input, promotion picker
 │       │   ├── BoardPanel.swift      Coordinates, side-to-move marker, control bar (+ eval bar, hidden)
 │       │   ├── SidePanel.swift       Players, Moves / Review tabs, clickable move list, result line
-│       │   ├── ReviewTab.swift       Review tab: accuracy, key moments by level
+│       │   ├── ReviewTab.swift       Review tab: setup, accuracy, move classes, AI move by move
 │       │   ├── SettingsView.swift    Settings window (⌘,): local AI server, model, test
 │       │   ├── Figurines.swift       Piece symbols in moves (small Cburnett pieces)
 │       │   ├── HomeView.swift        Home screen: new game options, FEN/PGN input
@@ -257,6 +242,7 @@ The icon is the Cburnett black bishop on a 2×2 corner of the ChessPlay board, i
   - `CHESSPLAY_REFERENCE=1` (or `2`) renders 1.e4 e5 at 90 pt squares for a close look at the board and pieces.
   - `CHESSPLAY_REVIEW_DIR=dir` reviews Morphy's Opera Game (quick: 0.4 s per position), prints the verdicts and key moments, and renders the Review tab to `dir`.
     - Add `CHESSPLAY_REVIEW_WALK=beginner` (or another level) for the move-by-move review instead. It prints the parts, the second part's fact card, the time per part and every comment, and renders the Move by move page.
+    - Add `CHESSPLAY_REVIEW_WALK_PEEK=1` with `CHESSPLAY_REVIEW_WALK` to stop after a few moves and render the window and the card mid-stream.
     - Add `CHESSPLAY_REVIEW_AI=beginner` (or `intermediate`, `advanced`, `superGM`) to have the local AI explain Black's moments. It prints the first fact card, the summary prompt, the notes with any ⚠ moves, and the Markdown, then renders the tab. The test files it saves are removed afterwards.
   - `CHESSPLAY_AI_DIR=dir` checks the local AI server (detect, models, a test answer), and renders the AI settings to `dir`. Saved settings are left as they were.
   - Note: the self-test uses the system clipboard.

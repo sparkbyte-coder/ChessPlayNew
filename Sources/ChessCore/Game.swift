@@ -8,6 +8,9 @@ public enum GameResult: Sendable, Equatable {
     case threefoldRepetition
     case insufficientMaterial
     case resignation(winner: Side)
+    /// A loaded game that ended off the board (on time, by resignation, by agreement…), as its
+    /// PGN says. `reason` is e.g. "on time" or "by agreement", or empty if unknown.
+    case recorded(winner: Side?, reason: String)
 
     public var isOver: Bool { self != .ongoing }
 
@@ -16,6 +19,7 @@ public enum GameResult: Sendable, Equatable {
         switch self {
         case .ongoing: return "*"
         case .checkmate(let w), .resignation(let w): return w == .white ? "1-0" : "0-1"
+        case .recorded(let w?, _): return w == .white ? "1-0" : "0-1"
         default: return "1/2-1/2"
         }
     }
@@ -29,6 +33,9 @@ public enum GameResult: Sendable, Equatable {
         case .threefoldRepetition: return "Draw by threefold repetition"
         case .insufficientMaterial: return "Draw by insufficient material"
         case .resignation(let w): return "\(w == .white ? "White" : "Black") won by resignation"
+        case .recorded(let w?, let reason):
+            return "\(w == .white ? "White" : "Black") won" + (reason.isEmpty ? "" : " \(reason)")
+        case .recorded(nil, let reason): return reason.isEmpty ? "Draw" : "Draw \(reason)"
         }
     }
 }
@@ -68,6 +75,7 @@ public struct Game: Sendable {
     public mutating func undo() {
         guard !moves.isEmpty else { return }
         moves.removeLast(); sans.removeLast(); positions.removeLast()
+        tags["Result"] = nil; tags["Termination"] = nil
         resignation = nil
     }
 
@@ -76,6 +84,7 @@ public struct Game: Sendable {
         let keep = min(max(0, ply), moves.count)
         positions.removeSubrange((keep + 1)...)
         moves.removeSubrange(keep...)
+        if keep < sans.count { tags["Result"] = nil; tags["Termination"] = nil }
         sans.removeSubrange(keep...)
         resignation = nil
     }
@@ -90,7 +99,23 @@ public struct Game: Sendable {
         if pos.halfmoveClock >= 100 { return .fiftyMoveRule }
         let key = pos.repetitionKey
         if positions.filter({ $0.repetitionKey == key }).count >= 3 { return .threefoldRepetition }
+        if let r = recordedResult {
+            return .recorded(winner: r == "1-0" ? .white : r == "0-1" ? .black : nil,
+                             reason: Self.endReason(tags["Termination"]))
+        }
         return .ongoing
+    }
+
+    /// How a game ended, from a PGN Termination tag (chess.com: "PlayerOne won on time",
+    /// "Game drawn by agreement"; lichess: "Time forfeit").
+    static func endReason(_ termination: String?) -> String {
+        guard let t = termination?.lowercased() else { return "" }
+        if t.contains("on time") || t.contains("time forfeit") { return "on time" }
+        if t.contains("resignation") { return "by resignation" }
+        if t.contains("abandon") { return "by abandonment" }
+        if t.contains("checkmate") { return "by checkmate" }
+        if let r = t.range(of: "drawn by ") { return "by " + t[r.upperBound...].trimmingCharacters(in: .whitespaces) }
+        return ""
     }
 
     /// The UCI `position` command for this game.

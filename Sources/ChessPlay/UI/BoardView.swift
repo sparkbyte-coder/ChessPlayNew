@@ -35,6 +35,7 @@ struct BoardView: View {
                     MoveArrow(move: controller.shownLastMove, square: sq, center: { center(of: $0, sq) })
                 }
                 resultBadges(sq)
+                classificationBadge(sq)
                 if let p = pendingPromotion {
                     promotionPicker(from: p.from, to: p.to, sq: sq)
                 }
@@ -55,6 +56,22 @@ struct BoardView: View {
         .onAppear { if let p = previewSelected { selected = p } }
         .onChange(of: controller.game.moves.count) { _, _ in selected = nil; pendingPromotion = nil }
         .onChange(of: controller.shownPly) { _, _ in selected = nil; dragFrom = nil; pendingPromotion = nil }
+    }
+
+    /// After a review: the class of the move shown (Best, Blunder…) as a badge on its square.
+    @ViewBuilder
+    private func classificationBadge(_ sq: CGFloat) -> some View {
+        if let review = controller.currentReview, let m = controller.shownLastMove,
+           let r = review.moves[safe: controller.shownPly - 1], r.verdict.isNotable {
+            let o = origin(of: m.to, sq)
+            let d = max(14, sq * 0.3)
+            VerdictBadge(verdict: r.verdict, size: d)
+                .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
+                .position(x: o.x + sq - d * 0.55, y: o.y + d * 0.55)
+                .allowsHitTesting(false)
+                .transition(.scale.combined(with: .opacity))
+                .id(controller.shownPly)
+        }
     }
 
     // MARK: Geometry
@@ -329,7 +346,7 @@ struct ResultBadge: View {
     static func decided(_ r: GameResult) -> (Side, Kind)? {
         switch r {
         case .checkmate(let w): return (w, .checkmated)
-        case .resignation(let w): return (w, .resigned)
+        case .resignation(let w), .recorded(let w?, _): return (w, .resigned)
         default: return nil
         }
     }

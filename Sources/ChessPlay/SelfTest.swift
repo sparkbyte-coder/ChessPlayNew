@@ -80,10 +80,28 @@ enum SelfTest {
         8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7
         14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0
         """
+        // CHESSPLAY_PGN_FILE reviews another game; CHESSPLAY_REVIEW_MS sets the time per position.
+        if let file = ProcessInfo.processInfo.environment["CHESSPLAY_PGN_FILE"],
+           let text = try? String(contentsOfFile: file, encoding: .utf8) { c.settings.startText = text }
         c.startNewGame()
         c.reviewSide = .black
-        c.reviewer.search = .quick
+        let ms = ProcessInfo.processInfo.environment["CHESSPLAY_REVIEW_MS"]
+        c.reviewer.search = ms == "full" ? .full
+            : ms.flatMap(Int.init).map { GameReviewer.Search(depth: nil, maxMs: $0, bookMs: 300) } ?? .quick
         print("loaded: \(c.isLoadedGame), tags White=\(c.game.tags["White"] ?? "-"), result tag \(c.game.recordedResult ?? "-"), canReview \(c.canReview)")
+        func snap<V: View>(_ v: V, _ name: String, _ w: CGFloat, _ h: CGFloat) async {
+            let host = NSHostingView(rootView: v.environment(\.colorScheme, .light))
+            let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h), styleMask: [.borderless], backing: .buffered, defer: false)
+            win.contentView = host
+            host.frame = NSRect(x: 0, y: 0, width: w, height: h)
+            for _ in 0..<6 { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(150)) }
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+                print("rendered \(name)")
+            }
+        }
+        await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-setup", 340, 420)
         let t0 = Date()
         c.startReview()
         while c.reviewState == .running { try? await Task.sleep(for: .milliseconds(200)) }
@@ -97,19 +115,9 @@ enum SelfTest {
             print("  key moments \(level.title): \(r.keyMoments(for: .black, level: level).map(\.san))")
         }
         print("saved review reloads: \(ReviewStore.load(for: c.game) == r)")
+        if let out = ProcessInfo.processInfo.environment["CHESSPLAY_REVIEW_JSON"],
+           let data = try? JSONEncoder().encode(r) { try? data.write(to: URL(fileURLWithPath: out)) }
 
-        func snap<V: View>(_ v: V, _ name: String, _ w: CGFloat, _ h: CGFloat) async {
-            let host = NSHostingView(rootView: v.environment(\.colorScheme, .light))
-            let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h), styleMask: [.borderless], backing: .buffered, defer: false)
-            win.contentView = host
-            host.frame = NSRect(x: 0, y: 0, width: w, height: h)
-            for _ in 0..<6 { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(150)) }
-            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-                host.cacheDisplay(in: host.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
-                print("rendered \(name)")
-            }
-        }
         let savedLevel = UserDefaults.standard.string(forKey: "reviewLevel")
         // With CHESSPLAY_REVIEW_WALK=level, the local AI writes the move-by-move review of Black's game.
         if let raw = ProcessInfo.processInfo.environment["CHESSPLAY_REVIEW_WALK"], let level = ReviewLevel(rawValue: raw) {
@@ -124,6 +132,18 @@ enum SelfTest {
             let t = Date()
             c.writer.walk(review: r, game: c.game, side: .black, level: level, fresh: true)
             var shown = -1
+            // CHESSPLAY_REVIEW_WALK_PEEK=1: snap the window while a comment streams in, then stop.
+            if ProcessInfo.processInfo.environment["CHESSPLAY_REVIEW_WALK_PEEK"] != nil {
+                while c.writer.isWriting, (c.writer.writingPly ?? 0) < 4 { try? await Task.sleep(for: .milliseconds(100)) }
+                try? await Task.sleep(for: .milliseconds(1200))
+                print("writing ply \(c.writer.writingPly ?? -1), board shows ply \(c.shownPly)")
+                await snap(ContentView(controller: c), "review-walk-peek", 1200, 800)
+                await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-walk-card", 340, 900)
+                c.writer.stop()
+                ReviewStore.deleteExplanations(key: key)
+                ReviewStore.deleteReview(key: key)
+                exit(0)
+            }
             while c.writer.isWriting {
                 if case .writingChapter(let i, _, _) = c.writer.state, i != shown {
                     shown = i; print(String(format: "  part %d started at %.0f s", i + 1, Date().timeIntervalSince(t)))
@@ -137,9 +157,7 @@ enum SelfTest {
                 for ply in ch.plies { print("  \(ReviewPrompts.label(ply, c.game))\(r.moves[ply].verdict.symbol): \(w?.note(ply) ?? "MISSING")") }
             }
             c.writer.objectWillChange.send()
-            UserDefaults.standard.set("Move by move", forKey: "reviewPage")
             await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-walk-\(level.rawValue)", 340, 2400)
-            UserDefaults.standard.removeObject(forKey: "reviewPage")
             ReviewStore.deleteExplanations(key: key)
             ReviewStore.deleteReview(key: key)
             exit(0)
@@ -174,8 +192,17 @@ enum SelfTest {
 
         for level in [ReviewLevel.beginner, .advanced] {
             c.reviewLevel = level
-            await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-\(level.rawValue)", 340, 760)
+            // Show Black's worst move on the board, so the move card and board badge appear.
+            if let worst = r.moves.filter({ $0.side == .black }).max(by: { $0.drop < $1.drop }) { c.goTo(ply: worst.ply + 1) }
+            await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-\(level.rawValue)", 340, 1300)
         }
+        // Reviewing White: Black's worst move is the opponent's error, worded as your chance.
+        c.reviewSide = .white
+        if let worst = r.moves.filter({ $0.side == .black }).max(by: { $0.drop < $1.drop }) { c.goTo(ply: worst.ply + 1) }
+        await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-opponent", 340, 760)
+        c.reviewSide = .black
+        c.goTo(ply: 31)   // after 16.Qb8+!!
+        await snap(ContentView(controller: c), "review-window", 1200, 800)
         await snap(MoveList(controller: c).background(Color.white), "review-movelist", 340, 300)
         // Leave the user's saved level as it was.
         if let savedLevel { UserDefaults.standard.set(savedLevel, forKey: "reviewLevel") }
@@ -223,6 +250,23 @@ enum SelfTest {
         await snap("home-position-min-window", width: 900, height: 640)
         c.settings.startText = "1. e4 Ke3"
         await snap("home-position-error")
+        // A finished game from a site PGN: "Review as", player names, the result, Go to Board.
+        c.settings.startText = ProcessInfo.processInfo.environment["CHESSPLAY_PGN_FILE"]
+            .flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? """
+            [White "PlayerOne"]
+            [Black "PlayerTwo"]
+            [WhiteElo "1210"]
+            [BlackElo "1185"]
+            [Result "1-0"]
+            [Termination "PlayerOne won on time"]
+
+            1. e4 {[%clk 0:09:48.1]} 1... e5 {[%clk 0:09:52.4]} 2. Nf3 Nc6 3. Bc4 Bc5 1-0
+            """
+        await snap("home-position-finished")
+        let savedNames = UserDefaults.standard.object(forKey: "myPlayerNames")
+        c.startNewGame()
+        UserDefaults.standard.set(savedNames, forKey: "myPlayerNames")
+        print("finished game: \(c.statusText), human \(c.humanSide), canReview \(c.canReview)")
         // Endgame drills: Home with the picker, then a real drill with Stockfish defending.
         c.settings = GameSettings(colour: .white, thinkTimeMs: 1000)
         c.settings.startFrom = .endgame

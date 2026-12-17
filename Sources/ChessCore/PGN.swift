@@ -98,7 +98,6 @@ extension Game {
             start = p
         }
         var game = Game(start: start)
-        game.tags = tags
         let results: Set<String> = ["1-0", "0-1", "1/2-1/2", "*", "½-½"]
         var sawMove = false
         for token in movetext.split(whereSeparator: { $0.isWhitespace }).map(String.init) {
@@ -111,6 +110,8 @@ extension Game {
             sawMove = true
         }
         if !sawMove && tags.isEmpty { throw LoadError.notRecognised }
+        // Tags last: a Result tag ends the game, and no more moves could be played after it.
+        game.tags = tags
         return game
     }
 }

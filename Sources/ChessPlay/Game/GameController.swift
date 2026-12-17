@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import ChessCore
 
 enum ColourChoice: String, CaseIterable, Identifiable {
@@ -154,6 +155,9 @@ final class GameController: ObservableObject {
     }
 
     init() {
+        followWriter = writer.$writingPly.sink { [weak self] ply in
+            if let ply { self?.goTo(ply: ply + 1) }
+        }
         resetIDs()
         startEngine()
     }
@@ -218,8 +222,30 @@ final class GameController: ObservableObject {
         } else {
             drill = nil
             drillStart = nil
+            if settings.startFrom == .custom, loaded.result.isOver { rememberMyName(in: loaded, side: human) }
             begin(loaded, human: human, loaded: settings.startFrom == .custom)
         }
+    }
+
+    // MARK: Your names in loaded games
+
+    private static let myNamesKey = "myPlayerNames"
+
+    /// The side you played in a loaded game, if one of its players has a name you chose before.
+    func mySide(in game: Game) -> Side? {
+        let names = Set((UserDefaults.standard.stringArray(forKey: Self.myNamesKey) ?? []).map { $0.lowercased() })
+        if let w = game.tags["White"]?.lowercased(), names.contains(w) { return .white }
+        if let b = game.tags["Black"]?.lowercased(), names.contains(b) { return .black }
+        return nil
+    }
+
+    /// Remembers the name you reviewed a game as, so the next game of yours picks your side.
+    private func rememberMyName(in game: Game, side: Side) {
+        guard let name = game.tags[side == .white ? "White" : "Black"], !name.isEmpty, name != "?" else { return }
+        var names = UserDefaults.standard.stringArray(forKey: Self.myNamesKey) ?? []
+        names.removeAll { $0.caseInsensitiveCompare(name) == .orderedSame }
+        names.insert(name, at: 0)
+        UserDefaults.standard.set(Array(names.prefix(5)), forKey: Self.myNamesKey)
     }
 
     // MARK: Review
@@ -240,6 +266,8 @@ final class GameController: ObservableObject {
     let reviewer = GameReviewer()
     /// Writes the AI's explanation of the review.
     let writer = ReviewWriter()
+    /// Keeps the board on the move the AI is writing about.
+    private var followWriter: AnyCancellable?
     private var reviewTask: Task<Void, Never>?
 
     /// The review, only while it belongs to the game on the board (a take-back changes the game).

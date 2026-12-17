@@ -301,8 +301,11 @@ public enum ReviewPrompts {
             if !loose.isEmpty { s += " It leaves unprotected and attacked: \(loose)." }
             if m.flags.contains(.book) {
                 s += " A known opening move."
-            } else if m.verdict <= .good {
-                s += m.verdict == .best ? " Stockfish: the best move." : " Stockfish: a good move."
+            } else if !m.verdict.isError {
+                s += m.verdict == .best ? " Stockfish: the best move."
+                    : m.verdict == .brilliant ? " Stockfish: a brilliant sacrifice."
+                    : m.verdict == .great ? " Stockfish: a great move."
+                    : " Stockfish: \(m.verdict.title.lowercased()), a good move."
                 if m.flags.contains(.onlyMove) { s += " It was the only good move." }
             } else {
                 s += " Stockfish: \(m.verdict.title.lowercased())."
@@ -313,7 +316,7 @@ public enum ReviewPrompts {
                 if let r = m.reply?.sans.first { moves.insert(r); s += " It allows \(r)." }
             }
             if m.flags.contains(.missedMate) { s += " There was a forced checkmate and it was missed." }
-            if idea.contains(where: { $0.hasPrefix("puts the") }), m.verdict <= .good, !m.flags.contains(.book) {
+            if idea.contains(where: { $0.hasPrefix("puts the") }), !m.verdict.isError, !m.flags.contains(.book) {
                 s += " Since Stockfish rates it well, the offer is deliberate and works."
             }
             if let mate = m.scoreAfter.mate, (mate > 0) == (m.side == .white), !game.positions[ply + 1].legalMoves().isEmpty {

@@ -25,14 +25,24 @@ struct ColourTile<Icon: View>: View {
     @ObservedObject var controller: GameController
     let choice: ColourChoice
     var toMove = false
+    /// The player's name (and rating) from a loaded PGN.
+    var name: String? = nil
     @ViewBuilder var icon: Icon
 
     var body: some View {
         ChoiceTile(selected: controller.settings.colour == choice, height: 88,
                    action: { controller.settings.colour = choice }) {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 icon
                 Text(choice.rawValue).font(.system(size: 12.5, weight: .medium))
+                if let name {
+                    Text(name)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.horizontal, 6)
+                }
             }
         }
         .overlay(alignment: .topLeading) {
@@ -50,8 +60,8 @@ struct ColourTile<Icon: View>: View {
 }
 
 extension ColourTile where Icon == PieceView {
-    init(controller: GameController, side: Side, toMove: Bool = false) {
-        self.init(controller: controller, choice: side == .white ? .white : .black, toMove: toMove) {
+    init(controller: GameController, side: Side, toMove: Bool = false, name: String? = nil) {
+        self.init(controller: controller, choice: side == .white ? .white : .black, toMove: toMove, name: name) {
             PieceView(piece: Piece(.king, side), size: 40)
         }
     }
