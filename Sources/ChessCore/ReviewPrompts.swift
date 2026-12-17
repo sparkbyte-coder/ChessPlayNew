@@ -210,24 +210,25 @@ public enum ReviewPrompts {
         }
     }
 
-    /// Answer length limit for a chapter (tokens).
-    public static func chapterMaxTokens(_ level: ReviewLevel, plies: Int) -> Int {
-        let perMove: Int = switch level {
-        case .beginner: 90
-        case .intermediate: 75
-        case .advanced: 55
-        case .superGM: 35
+    /// Answer length limit for a chapter (tokens): more room for errors, which get a line.
+    public static func chapterMaxTokens(_ chapter: Chapter, review: GameReview, level: ReviewLevel) -> Int {
+        let (perMove, perError): (Int, Int) = switch level {
+        case .beginner: (100, 40)
+        case .intermediate: (90, 40)
+        case .advanced: (70, 30)
+        case .superGM: (40, 30)
         }
-        return 120 + perMove * plies
+        let errors = chapter.plies.filter { review.moves[safe: $0]?.verdict.isError == true }.count
+        return 150 + perMove * chapter.plies.count + perError * errors
     }
 
     /// Moves per chapter: fewer for beginners, who get more words per move.
     static func chapterPlies(_ level: ReviewLevel) -> Int {
         switch level {
-        case .beginner: return 8
-        case .intermediate: return 10
-        case .advanced: return 12
-        case .superGM: return 16
+        case .beginner: return 6
+        case .intermediate: return 8
+        case .advanced: return 10
+        case .superGM: return 14
         }
     }
 
@@ -266,6 +267,127 @@ public enum ReviewPrompts {
         numbered([game.sans[ply]], from: game.positions[ply])
     }
 
+    /// "7.Qb3" / "6...Nf6" for another move from the same position.
+    static func label(_ ply: Int, _ san: String, _ game: Game) -> String {
+        numbered([san], from: game.positions[ply])
+    }
+
+    /// How many plies of Stockfish's lines the AI gets.
+    static func walkLinePlies(_ level: ReviewLevel) -> Int {
+        switch level {
+        case .beginner: return 4
+        case .intermediate: return 5
+        case .advanced, .superGM: return 7
+        }
+    }
+
+    /// "15.Bxf6 gxf6 16.Nd5 (in words: White bishop takes knight on f6; …). At the end of it, White
+    /// has won a knight." What a line does, for the AI to explain.
+    static func lineFacts(_ line: EngineLine, from pos: Position, plies: Int, for side: Side) -> String {
+        let n = min(plies, line.sans.count)
+        var s = "\(numbered(Array(line.sans.prefix(n)), from: pos)) (in words: \(describeLine(line.uci, from: pos, plies: n)))."
+        if let mate = line.score.mate {
+            s += " It leads to checkmate in \(abs(mate)) for \((mate > 0) ? "White" : "Black")."
+        } else {
+            let gain = settledMaterial(Array(line.uci.prefix(n)), from: pos, for: side)
+                - (material(pos, side) - material(pos, side.opposite))
+            if gain != 0 {
+                let w = gain.magnitude == 1 ? "a pawn" : gain.magnitude == 2 ? "two pawns" : gain.magnitude == 3 ? "a piece (knight or bishop)"
+                    : gain.magnitude == 5 ? "a rook" : gain.magnitude == 9 ? "a queen" : "\(gain.magnitude) points of material"
+                s += " At the end of it, \(name(side)) has \(gain > 0 ? "won" : "lost") \(w)."
+            } else if line.sans.prefix(n).contains(where: { $0.contains("x") }) {
+                s += " The captures are a trade: material stays even."
+            } else {
+                s += " No material changes hands."
+            }
+        }
+        return s
+    }
+
+    /// One error, in depth, for the move-by-move review: what went wrong, the plan behind the
+    /// better move and one line to play on the board. Your errors are explained as yours; the
+    /// opponent's as your chance to punish them.
+    public static func errorCard(_ m: MoveReview, game: Game, side: Side, level: ReviewLevel) -> MomentCard {
+        let pos = game.positions[m.ply], after = game.positions[m.ply + 1]
+        let move = game.moves[m.ply]
+        let me = name(side), them = name(side.opposite)
+        let mine = m.side == side
+        let simple = level == .beginner
+        let lineLen = walkLinePlies(level)
+        var moves: Set<String> = [m.san]
+        var lines: [String] = []
+        lines.append("You are coaching \(me) (\"you\"); \(them) is \"your opponent\". Level: \(level.title).")
+        lines.append("Phase: \(phase(pos, ply: m.ply)). Material before the move: \(materialText(pos)).")
+        if !simple { lines.append("Pieces before the move: \(pieceList(pos)).") }
+        lines.append("")
+        lines.append("\(mine ? "You" : "Your opponent") played \(label(m.ply, game)): \(describe(move, in: pos)).")
+        if let a = attacks(move, in: pos) { lines.append("After it, \(a).") }
+        let idea = ideas(move, in: pos, ply: m.ply, game: game)
+        if !idea.isEmpty { lines.append("What the move does: \(idea.joined(separator: "; ")).") }
+        lines.append("Stockfish: \(m.verdict.title.lowercased())."
+                     + (simple ? " \(name(m.side)) goes from \(standing(m.winBefore).dropFirst(4)) to \(standing(m.winAfter).dropFirst(4))."
+                               : " Evaluation \(m.scoreBefore.text) → \(m.scoreAfter.text) (White's view)."))
+        if m.flags.contains(.missedMate) { lines.append("There was a forced checkmate and it was missed.") }
+        let loose = hangingPieces(of: m.side, in: after)
+        if !loose.isEmpty { lines.append("After the move, these \(name(m.side)) pieces are attacked and not protected: \(loose).") }
+        let missed = hangingPieces(of: m.side.opposite, in: pos)
+        if !missed.isEmpty { lines.append("Before the move, these \(name(m.side.opposite)) pieces were attacked and not protected: \(missed).") }
+
+        if let b = m.best, let first = b.sans.first, let bm = pos.move(uci: b.uci[0]) {
+            moves.formUnion(b.sans.prefix(lineLen))
+            lines.append("")
+            lines.append("[BETTER MOVE] \(label(m.ply, first, game)): \(describe(bm, in: pos)).")
+            if let a = attacks(bm, in: pos) { lines.append("After it, \(a).") }
+            let bi = ideas(bm, in: pos, ply: m.ply, game: game)
+            if !bi.isEmpty { lines.append("What it does: \(bi.joined(separator: "; ")).") }
+            lines.append("[LINE AFTER THE BETTER MOVE] \(lineFacts(b, from: pos, plies: lineLen, for: m.side))")
+            lines.append(simple ? "With it, \(name(m.side)) \(standing(b.score.win(for: m.side)).replacingOccurrences(of: "was", with: "would be"))."
+                                : "Evaluation after the better line: \(b.score.text).")
+        }
+        if let r = m.reply, let first = r.sans.first, let rm = after.move(uci: r.uci[0]) {
+            moves.formUnion(r.sans.prefix(lineLen))
+            lines.append("")
+            lines.append("[WHAT \(m.san) ALLOWS] \(name(m.side.opposite))'s best answer is \(label(m.ply + 1, first, game)): \(describe(rm, in: after)).")
+            if let a = attacks(rm, in: after) { lines.append("After it, \(a).") }
+            lines.append("[LINE AFTER \(m.san)] \(lineFacts(r, from: after, plies: lineLen, for: m.side.opposite))")
+            if let cost = materialCost(played: move.uci, reply: r.uci, best: m.best?.uci ?? [], from: pos, for: m.side) { lines.append(cost) }
+        }
+
+        let length = simple ? "4 or 5 short, simple sentences, explaining any chess word you use"
+            : level == .intermediate ? "4 sentences" : level == .advanced ? "3 concrete sentences" : "2 dense sentences"
+        lines.append("")
+        if mine {
+            lines.append("Write one paragraph of \(length) for the player: concretely what went wrong with \(m.san) (use [WHAT \(m.san) ALLOWS]); the better move and the plan or idea behind it; then give the line from [LINE AFTER THE BETTER MOVE] to try on the board, copied exactly with move numbers, and say what it achieves.")
+        } else {
+            lines.append("Write one paragraph of \(length) for the player: what your opponent's \(m.san) got wrong, and how you could punish it: give the line from [LINE AFTER \(m.san)] to try on the board, copied exactly with move numbers, and say what it achieves. Mention the move your opponent should have played.")
+        }
+        lines.append("Be concrete: pieces, squares, threats. No vague phrases like \"not the best strategy\". Copy each line only from its own [label]. Only say material is won when the facts say so.")
+        lines.append("Answer in exactly this format, nothing else:")
+        lines.append("NOTE: <paragraph>")
+        return MomentCard(text: lines.joined(separator: "\n"), moves: moves)
+    }
+
+    /// The errors that get an in-depth note: all of yours, and your opponent's mistakes or worse.
+    public static func needsDepth(_ m: MoveReview, side: Side) -> Bool {
+        m.verdict.isError && (m.side == side || m.verdict != .inaccuracy)
+    }
+
+    public static func errorMaxTokens(_ level: ReviewLevel) -> Int {
+        switch level {
+        case .beginner: return 220
+        case .intermediate: return 200
+        case .advanced: return 170
+        case .superGM: return 120
+        }
+    }
+
+    /// The paragraph from an error answer ("NOTE: …"), possibly unfinished.
+    public static func parseErrorNote(_ text: String) -> String {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = t.range(of: "NOTE:", options: .caseInsensitive) { t = String(t[r.upperBound...]) }
+        return cleaned(t.replacingOccurrences(of: "\n", with: " "))
+    }
+
     /// The facts for every move of a chapter, and the answer format (one line per move).
     public static func chapterCard(_ chapter: Chapter, review: GameReview, game: Game, side: Side,
                                    level: ReviewLevel) -> MomentCard {
@@ -288,6 +410,7 @@ public enum ReviewPrompts {
         lines.append("")
         lines.append("The moves, with Stockfish's facts:")
         var lastStanding = before > 0 ? review.moves[safe: before - 1].map { standing($0.scoreAfter.win(for: side)) } : nil
+        let lineLen = walkLinePlies(level)
         for ply in chapter.plies {
             guard let m = review.moves[safe: ply] else { continue }
             let pos = game.positions[ply]
@@ -299,6 +422,8 @@ public enum ReviewPrompts {
             if !idea.isEmpty { s += " Idea: \(idea.joined(separator: "; "))." }
             let loose = hangingPieces(of: m.side, in: game.positions[ply + 1])
             if !loose.isEmpty { s += " It leaves unprotected and attacked: \(loose)." }
+            let after = game.positions[ply + 1]
+            let mine = m.side == side
             if m.flags.contains(.book) {
                 s += " A known opening move."
             } else if !m.verdict.isError {
@@ -307,13 +432,39 @@ public enum ReviewPrompts {
                     : m.verdict == .great ? " Stockfish: a great move."
                     : " Stockfish: \(m.verdict.title.lowercased()), a good move."
                 if m.flags.contains(.onlyMove) { s += " It was the only good move." }
+                if m.verdict == .excellent || m.verdict == .good, let b = m.best, let first = b.sans.first, first != m.san {
+                    moves.insert(first)
+                    s += " Stockfish slightly preferred \(first)."
+                }
             } else {
                 s += " Stockfish: \(m.verdict.title.lowercased())."
+                s += simple ? " It changes \(name(m.side))'s position from \(standing(m.winBefore).dropFirst(4)) to \(standing(m.winAfter).dropFirst(4))."
+                            : " Evaluation \(m.scoreBefore.text) → \(m.scoreAfter.text)."
                 if let b = m.best, let first = b.sans.first, let bm = pos.move(uci: b.uci[0]) {
-                    moves.insert(first)
-                    s += " Better was \(first): \(describe(bm, in: pos))."
+                    moves.formUnion(b.sans.prefix(lineLen))
+                    s += "\n   [BETTER MOVE] \(label(ply, first, game)): \(describe(bm, in: pos))."
+                    if let a = attacks(bm, in: pos) { s += " Then \(a)." }
+                    let idea = ideas(bm, in: pos, ply: ply, game: game)
+                    if !idea.isEmpty { s += " Idea: \(idea.joined(separator: "; "))." }
+                    s += "\n   [LINE AFTER THE BETTER MOVE] \(lineFacts(b, from: pos, plies: lineLen, for: m.side))"
                 }
-                if let r = m.reply?.sans.first { moves.insert(r); s += " It allows \(r)." }
+                if let r = m.reply, !r.sans.isEmpty {
+                    moves.formUnion(r.sans.prefix(lineLen))
+                    s += "\n   [WHAT \(m.san) ALLOWS] \(name(m.side.opposite))'s best answer: \(lineFacts(r, from: after, plies: lineLen, for: m.side.opposite))"
+                    if let cost = materialCost(played: move.uci, reply: r.uci, best: m.best?.uci ?? [], from: pos, for: m.side) {
+                        s += " " + cost
+                    }
+                }
+                if !mine, m.reply?.sans.isEmpty == false {
+                    s += "\n   This was your chance: [WHAT \(m.san) ALLOWS] is how you could punish it."
+                }
+            }
+            // How play goes on: the plan behind the move (not for book moves or errors, which have it above).
+            if !m.flags.contains(.book), !m.verdict.isError, level != .superGM,
+               let r = m.reply, r.sans.count >= 2, !after.legalMoves().isEmpty {
+                let n = min(lineLen, 4)
+                moves.formUnion(r.sans.prefix(n))
+                s += "\n   [LIKELY NEXT MOVES, to explain the plan; don't copy] \(lineFacts(r, from: after, plies: n, for: m.side.opposite))"
             }
             if m.flags.contains(.missedMate) { s += " There was a forced checkmate and it was missed." }
             if idea.contains(where: { $0.hasPrefix("puts the") }), !m.verdict.isError, !m.flags.contains(.book) {
@@ -342,13 +493,18 @@ public enum ReviewPrompts {
         }
 
         let perMove: String = switch level {
-        case .beginner: "2 or 3 short, simple sentences: what the move does, the basic idea behind it (developing, the center, king safety, a threat), and what the player should notice. For a mistake, say simply why and what was better."
-        case .intermediate: "2 sentences: the idea or plan behind the move, the threat or tactic involved, and for a mistake what was better."
-        case .advanced: "1 or 2 concrete sentences on the plan, the key squares, and for an error the better move and why."
-        case .superGM: "a few dense words; for routine moves write only \"—\". Spend the words on errors and critical moments."
+        case .beginner: "2 or 3 short, simple sentences: what the move does and the basic idea behind it (developing, the center, king safety, a threat), using the likely next moves to say what it prepares (in words, without listing the moves)."
+        case .intermediate: "2 or 3 sentences: the plan behind the move and the threat or tactic involved, using the likely next moves to say what it prepares (in words)."
+        case .advanced: "1 or 2 concrete sentences on the plan and the key squares, using Stockfish's lines."
+        case .superGM: "a few dense words; for routine moves write only \"—\"."
         }
         lines.append("")
-        lines.append("Write a comment for every move above. For each move: \(perMove)")
+        lines.append("Write a comment for every move above.")
+        lines.append("- For an ordinary move: \(perMove)")
+        lines.append("- For an inaccuracy, mistake, miss or blunder: one short sentence on what went wrong (a detailed note is written separately).")
+        lines.append("- Be concrete: name the pieces, squares and moves from the facts. Never write vague phrases like \"not the best strategy\" or \"not quite accurate\"; say what the better plan does.")
+        lines.append("- Lines must be copied exactly from the facts, each from its own [label]: never join moves from different lines. Don't add moves that aren't there.")
+        lines.append("- Only say material is won or lost when the facts say so.")
         lines.append("Answer in exactly this format, one line each, in this order, nothing else:")
         lines.append("OVERVIEW: <\(simple ? "2 simple sentences" : "1 or 2 sentences"): what happened in this part of the game>")
         for ply in chapter.plies where ply < game.moves.count { lines.append("\(label(ply, game)): <comment>") }

@@ -91,7 +91,7 @@ import Testing
         let ch = ReviewPrompts.chapters(review: review, game: game, level: .beginner)
         #expect(ch.first?.plies == 0..<5)
         #expect(ch.first?.title == "Opening theory, moves 1–3")
-        #expect(ch.map(\.plies.count).dropFirst().dropLast().allSatisfy { $0 == 8 })
+        #expect(ch.map(\.plies.count).dropFirst().dropLast().allSatisfy { $0 == 6 })
         #expect(ch.last?.plies.upperBound == game.moves.count)
         #expect(ch.last?.title.hasSuffix("and the end") == true)
         // Every ply is in exactly one chapter.

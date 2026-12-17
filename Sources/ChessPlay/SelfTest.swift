@@ -126,6 +126,28 @@ enum SelfTest {
             c.writer.select(key: key, side: .black, level: level)
             let chapters = ReviewPrompts.chapters(review: r, game: c.game, level: level)
             print("chapters: " + chapters.map { "\($0.title) [\($0.plies.count)]" }.joined(separator: " | "))
+            // CHESSPLAY_REVIEW_WALK_ERROR=n: write only the in-depth note for your n-th error (1-based), quickly.
+            if let n = ProcessInfo.processInfo.environment["CHESSPLAY_REVIEW_WALK_ERROR"].flatMap(Int.init),
+               let m = r.moves.filter({ $0.side == c.reviewSide && $0.verdict.isError })[safe: n - 1] {
+                let ec = ReviewPrompts.errorCard(m, game: c.game, side: c.reviewSide, level: level)
+                print("--- error card ---\n\(ec.text)\n---")
+                let t = Date()
+                var text = ""
+                if let (client, model) = try? await ReviewWriter.server() {
+                    do {
+                        for try await e in client.chat(model: model, system: ReviewPrompts.walkSystem(level: level), user: ec.text,
+                                                        maxTokens: ReviewPrompts.errorMaxTokens(level), thinking: false) {
+                            if case .text(let piece) = e { text += piece }
+                        }
+                    } catch { print("AI error: \(error)") }
+                }
+                let note = ReviewPrompts.parseErrorNote(text)
+                print(String(format: "[%@, %.0f s] %@", ReviewPrompts.label(m.ply, c.game), Date().timeIntervalSince(t), note))
+                let u = ReviewPrompts.unknownMoves(in: note, allowed: ec.moves)
+                if !u.isEmpty { print("⚠ \(u)") }
+                ReviewStore.deleteReview(key: key)
+                exit(0)
+            }
             if let ch = chapters.dropFirst().first {
                 print("--- chapter card ---\n\(ReviewPrompts.chapterCard(ch, review: r, game: c.game, side: .black, level: level).text)\n---")
             }

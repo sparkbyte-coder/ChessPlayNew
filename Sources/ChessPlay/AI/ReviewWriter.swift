@@ -159,12 +159,25 @@ final class ReviewWriter: ObservableObject {
                     state = .writingChapter(index: ch.index, count: chapters.count, thinking: false)
                     writingPly = ch.plies.lowerBound
                     let card = ReviewPrompts.chapterCard(ch, review: review, game: game, side: side, level: level)
-                    let tokens = ReviewPrompts.chapterMaxTokens(level, plies: ch.plies.count)
+                    let tokens = ReviewPrompts.chapterMaxTokens(ch, review: review, level: level)
                     let text = try await stream(client, model: model, system: system, user: card.text,
                                                 maxTokens: tokens, thinking: thinking) { [weak self] partial in
                         self?.fillChapter(ch, from: partial, game: game)
                     }
                     fillChapter(ch, from: text, game: game)
+                    // Then each error in depth, replacing its short comment.
+                    for ply in ch.plies {
+                        guard let m = review.moves[safe: ply], ReviewPrompts.needsDepth(m, side: side) else { continue }
+                        writingPly = ply
+                        let card = ReviewPrompts.errorCard(m, game: game, side: side, level: level)
+                        let note = try await stream(client, model: model, system: system, user: card.text,
+                                                    maxTokens: ReviewPrompts.errorMaxTokens(level), thinking: thinking) { [weak self] partial in
+                            let p = ReviewPrompts.parseErrorNote(partial)
+                            if p.count > 20 { self?.walkthrough?.notes[String(ply)] = p }
+                        }
+                        let p = ReviewPrompts.parseErrorNote(note)
+                        if !p.isEmpty { walkthrough?.notes[String(ply)] = p }
+                    }
                     walkthrough?.doneChapters.insert(ch.index)
                     if let w = walkthrough { ReviewStore.saveWalkthrough(w, key: key) }
                 }

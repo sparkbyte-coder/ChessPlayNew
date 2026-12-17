@@ -62,7 +62,8 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 
 ### Move-by-move review (local AI)
 - Below the Stockfish results, **Explain with AI** has the local AI (set up in Settings, ⌘,) go through **every move of both sides**, told from your side and at your level: your opponent's moves are where the threats come from. Nothing leaves the Mac.
-- **Stockfish decides; the AI only explains.** Each part of the game goes to the AI as a fact card in plain words (what each move does, the better move, what an error allows), so a small model doesn't have to work out the chess. If the AI names a move that isn't in Stockfish's facts, it's marked **⚠ Unverified**.
+- **Stockfish decides; the AI only explains.** Each part of the game goes to the AI as a fact card in plain words (what each move does, the likely next moves, and for errors Stockfish's full better line and what the move allowed, each with what it leads to: material won, a trade, or a mate), so a small model doesn't have to work out the chess.
+- **Errors in depth**: after each part, every error of yours (and your opponent's mistakes and blunders) gets its own request: what went wrong, the plan behind the better move, and one line to try on the board. About 15 s per error. If the AI names a move that isn't in Stockfish's facts, it's marked **⚠ Unverified**.
 - Text streams in as it's written. **Stop** keeps the finished parts; **Continue** writes the rest; **Rewrite** starts again. **Copy** / **Save…** export the review as Markdown.
 - The text is saved per game, side and level. Re-running the Stockfish review deletes it.
 - The comments appear in the **move card**, under Stockfish's facts for that move. While the AI writes, the board steps to the move it is writing about, so you watch the comment stream in on the right move. Afterwards, step through the game (arrows, move list or a count in the table) to read each comment.
@@ -242,6 +243,7 @@ The icon is the Cburnett black bishop on a 2×2 corner of the ChessPlay board, i
   - `CHESSPLAY_REFERENCE=1` (or `2`) renders 1.e4 e5 at 90 pt squares for a close look at the board and pieces.
   - `CHESSPLAY_REVIEW_DIR=dir` reviews Morphy's Opera Game (quick: 0.4 s per position), prints the verdicts and key moments, and renders the Review tab to `dir`.
     - Add `CHESSPLAY_REVIEW_WALK=beginner` (or another level) for the move-by-move review instead. It prints the parts, the second part's fact card, the time per part and every comment, and renders the Move by move page.
+    - Add `CHESSPLAY_REVIEW_WALK_ERROR=n` with `CHESSPLAY_REVIEW_WALK` to write only the in-depth note for the reviewed side's n-th error (quick check of the prompts).
     - Add `CHESSPLAY_REVIEW_WALK_PEEK=1` with `CHESSPLAY_REVIEW_WALK` to stop after a few moves and render the window and the card mid-stream.
     - Add `CHESSPLAY_REVIEW_AI=beginner` (or `intermediate`, `advanced`, `superGM`) to have the local AI explain Black's moments. It prints the first fact card, the summary prompt, the notes with any ⚠ moves, and the Markdown, then renders the tab. The test files it saves are removed afterwards.
   - `CHESSPLAY_AI_DIR=dir` checks the local AI server (detect, models, a test answer), and renders the AI settings to `dir`. Saved settings are left as they were.

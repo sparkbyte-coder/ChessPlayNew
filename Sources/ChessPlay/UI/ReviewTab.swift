@@ -463,7 +463,7 @@ struct ReviewTab: View {
                     }
                     .buttonStyle(PillButtonStyle(prominent: true))
                     Text(walkEstimate(ReviewPrompts.chapters(review: review, game: controller.game, level: controller.reviewLevel),
-                                      level: controller.reviewLevel))
+                                      review: review, level: controller.reviewLevel))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -473,12 +473,14 @@ struct ReviewTab: View {
 
     /// Moves the AI may mention: the game's, plus Stockfish's better moves and replies.
     private func knownMoves(_ review: GameReview) -> Set<String> {
-        Set(controller.game.sans + review.moves.flatMap { ($0.best?.sans.prefix(1) ?? []) + ($0.reply?.sans.prefix(1) ?? []) })
+        Set(controller.game.sans + review.moves.flatMap { ($0.best?.sans ?? []) + ($0.reply?.sans ?? []) })
     }
 
     /// Rough time for the whole move-by-move review with a local model (~17 tokens/s, ~60% of the limit).
-    private func walkEstimate(_ chapters: [ReviewPrompts.Chapter], level: ReviewLevel) -> String {
-        let tokens = chapters.reduce(0) { $0 + ReviewPrompts.chapterMaxTokens(level, plies: $1.plies.count) }
+    private func walkEstimate(_ chapters: [ReviewPrompts.Chapter], review: GameReview, level: ReviewLevel) -> String {
+        let errors = review.moves.filter { ReviewPrompts.needsDepth($0, side: controller.reviewSide) }.count
+        let tokens = chapters.reduce(0) { $0 + ReviewPrompts.chapterMaxTokens($1, review: review, level: level) }
+            + errors * ReviewPrompts.errorMaxTokens(level)
         let minutes = Int((Double(tokens) * 0.6 / 17 / 60).rounded(.up))
         return "About \(minutes) min"
     }
