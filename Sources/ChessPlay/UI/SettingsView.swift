@@ -32,9 +32,6 @@ final class AISettingsModel: ObservableObject {
     @Published var chosenModel: String = AISettings.model {
         didSet { UserDefaults.standard.set(chosenModel, forKey: AISettings.modelKey); test = .idle }
     }
-    @Published var thinking: Bool = AISettings.thinking {
-        didSet { UserDefaults.standard.set(thinking, forKey: AISettings.thinkingKey) }
-    }
     @Published private(set) var status: Status = .unknown
     @Published private(set) var loading = false
     @Published private(set) var loadError: String?
@@ -88,7 +85,7 @@ final class AISettingsModel: ObservableObject {
         let stream = c.chat(model: chosenModel,
                             system: "You are a friendly chess coach.",
                             user: "In one short sentence: what is the most important idea in the opening?",
-                            maxTokens: thinking ? 1500 : 120, thinking: thinking)
+                            maxTokens: 120, thinking: false)
         testTask = Task {
             let start = Date()
             var text = "", firstText: Date?
@@ -151,14 +148,6 @@ struct AISettingsPane: View {
                             }
                         }
                         if let m = model.selected { contextRow(m, kind: info.kind) }
-                    }
-                    Toggle(isOn: $model.thinking) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Let the model think before answering")
-                            Text("Slower. Off is usually fine: Stockfish has already found the moves; the AI explains them.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
                     }
                 }
 

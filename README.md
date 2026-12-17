@@ -106,7 +106,7 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 - **ChessPlay → Settings… (⌘,) → AI** sets up the local AI that will explain reviews. It runs on this Mac (LM Studio, Ollama or llama.cpp); nothing leaves the Mac.
 - **Server**: found automatically on first open (LM Studio 1234, Ollama 11434, llama.cpp 8080), or type an address. **Detect** looks again.
 - **Model**: the server's chat models (embedding models hidden). With LM Studio it shows whether the model is loaded and its context size. Reviews need **8K tokens** of context. If it has less, or isn't loaded, **Load with 16K context** loads it (it unloads an old copy first).
-- **Let the model think before answering**: off by default. Thinking models like Gemma 4 think first unless told not to (`reasoning_effort: "none"`), and on an M4 that turns a 2 s answer into about a minute.
+- **No thinking mode**: thinking models like Gemma 4 are always asked to answer directly (`reasoning_effort: "none"`). Stockfish has already found the moves and the AI only explains the facts it is given; thinking would use up the answer length and turn a 2 s answer into about a minute.
 - **Test connection** streams a one-sentence answer and shows the time and speed (Gemma 4 12B, 4-bit MLX, on an M4: about 2 s, 17 tokens/s).
 
 ### FEN / PGN
@@ -258,7 +258,7 @@ The icon is the Cburnett black bishop on a 2×2 corner of the ChessPlay board, i
   - `CHESSPLAY_REVIEW_DIR=dir` reviews Morphy's Opera Game (quick: 0.4 s per position), prints the verdicts and key moments, and renders the Review tab to `dir`.
     - Add `CHESSPLAY_REVIEW_WALK=beginner` (or another level) for the move-by-move review instead. It prints the parts, the second part's fact card, the time per part and every comment, and renders the Move by move page.
     - Add `CHESSPLAY_REVIEW_AI=beginner` (or `intermediate`, `advanced`, `superGM`) to have the local AI explain Black's moments. It prints the first fact card, the summary prompt, the notes with any ⚠ moves, and the Markdown, then renders the tab. The test files it saves are removed afterwards.
-  - `CHESSPLAY_AI_DIR=dir` checks the local AI server (detect, models, a test answer with thinking off and on), and renders the AI settings to `dir`. Saved settings are left as they were.
+  - `CHESSPLAY_AI_DIR=dir` checks the local AI server (detect, models, a test answer), and renders the AI settings to `dir`. Saved settings are left as they were.
   - Note: the self-test uses the system clipboard.
 
 ---

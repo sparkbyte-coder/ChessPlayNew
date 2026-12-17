@@ -38,22 +38,16 @@ enum SelfTest {
     /// Settings pane. Leaves the saved AI settings as they were.
     static func renderAISettings(dir: String) async {
         let d = UserDefaults.standard
-        let saved = [AISettings.serverKey, AISettings.modelKey, AISettings.thinkingKey].map { ($0, d.object(forKey: $0)) }
+        let saved = [AISettings.serverKey, AISettings.modelKey].map { ($0, d.object(forKey: $0)) }
         defer { for (k, v) in saved { d.set(v, forKey: k) } }
 
         let m = AISettingsModel()
         await m.refresh()
         print("status: \(m.status)")
         print("chosen model: \(m.chosenModel), loaded \(m.selected?.isLoaded ?? false), context \(m.selected?.loadedContext ?? 0)")
-        for thinking in [false, true] {
-            m.thinking = thinking
-            m.runTest()
-            while case .running = m.test { try? await Task.sleep(for: .milliseconds(100)) }
-            print("test (thinking \(thinking)): \(m.test)")
-        }
-        m.thinking = false
         m.runTest()
         while case .running = m.test { try? await Task.sleep(for: .milliseconds(100)) }
+        print("test: \(m.test)")
 
         let host = NSHostingView(rootView: AISettingsPane(model: m).frame(width: 540).environment(\.colorScheme, .light))
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)

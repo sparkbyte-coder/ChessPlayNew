@@ -91,7 +91,9 @@ final class ReviewWriter: ObservableObject {
     /// `fresh` starts over.
     func explain(review: GameReview, game: Game, side: Side, level: ReviewLevel, fresh: Bool = false) {
         stop()
-        let thinking = AISettings.thinking
+        // Thinking stays off: Stockfish has found the moves, the AI only explains the facts it is
+        // given, and thinking would use up the answer length and make reviews many times slower.
+        let thinking = false
         let moments = review.keyMoments(for: side, level: level)
         let system = ReviewPrompts.system(level: level)
         let key = self.key
@@ -138,7 +140,7 @@ final class ReviewWriter: ObservableObject {
     /// The comments stream in as the model writes them. `fresh` starts over.
     func walk(review: GameReview, game: Game, side: Side, level: ReviewLevel, fresh: Bool = false) {
         stop()
-        let thinking = AISettings.thinking
+        let thinking = false   // see explain()
         let chapters = ReviewPrompts.chapters(review: review, game: game, level: level)
         let system = ReviewPrompts.walkSystem(level: level)
         let key = self.key

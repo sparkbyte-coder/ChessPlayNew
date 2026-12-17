@@ -4,7 +4,6 @@ import Foundation
 enum AISettings {
     static let serverKey = "ai.serverURL"
     static let modelKey = "ai.model"
-    static let thinkingKey = "ai.thinking"
 
     static let defaultServer = "http://localhost:1234"
     /// Ports tried by Detect: LM Studio, Ollama, llama.cpp.
@@ -15,7 +14,6 @@ enum AISettings {
 
     static var serverURL: String { UserDefaults.standard.string(forKey: serverKey) ?? defaultServer }
     static var model: String { UserDefaults.standard.string(forKey: modelKey) ?? "" }
-    static var thinking: Bool { UserDefaults.standard.bool(forKey: thinkingKey) }
 }
 
 /// A chat model the server offers.
