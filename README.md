@@ -11,30 +11,30 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 ## Features
 
 ### Playing
-- The app opens on **Home**, a full-window screen with every choice for a new game: where to start, your side, Stockfish's strength and thinking time, and options. Press **Start Game** to play.
+- The app opens on **Home**, a full-window screen with every choice for a new game: where to start, your side, Stockfish's strength and thinking time, and options. A bar at the bottom sums up the game you have set up; press **Start Game** (Return) to play.
 - **Home** button (⇧⌘H) on the game screen goes back to Home. The game in progress is kept: **Resume Game** (Esc) returns to it, and starting a new game replaces it.
 - **Start from Standard**: play **White**, **Black** or **Random**.
 - **Start from Endgame**: practise the basic mates, each from a **new random position every game**: Queen mate, Rook mate, Two rooks, Two bishops, and Bishop + knight (hard). You have the pieces and the first move; Stockfish defends the lone king. Positions are always fair: legal, the lone king off the edge and not in check, the kings at least three squares apart, no piece next to the lone king, bishops on opposite colours, and never mate in one.
   - **Retry** (⌘R) plays the same position again; **New position** (⇧⌘R) sets up another. Both are next to Home on the game screen.
-- **Start from FEN / PGN**: choose **White** or **Black**. The side to move is picked for you and marked *to move*; pick the other side to let Stockfish move first.
-- **Stockfish 19 at full strength**, always. There is no Elo limit (see *Engine strength* below for why).
+- **Start from Position** (FEN or PGN): choose **White** or **Black**. The side to move is picked for you and marked *to move*; pick the other side to let Stockfish move first.
+- **Strength**: Stockfish Skill Level 0–20, shown in plain words (Beginner, Casual, Club, Strong, Expert, Master, Maximum). There is no Elo slider (see *Engine strength* below for why).
 - **Thinking time is a maximum per move**: 1 s, 2 s, 5 s, 10 s, 30 s, or **Unlimited**.
   - Stockfish decides how long to think, as it would in a real game: quick on easy moves, the full time on critical ones. It never goes over the limit.
   - When only one legal move exists, it is played immediately.
   - **Unlimited**: Stockfish thinks until you press **Move now**.
-- **Opening book** (on by default; switch on Home): Stockfish plays the first moves from a grandmaster book and varies its openings from game to game (see *Opening book* below).
+- **Opening book** (on by default; switch on Home): Stockfish plays the first moves from an opening book of named lines and varies its openings from game to game (see *Opening book* below).
 - **Move now** (⌘. or the ⚡ button) makes the engine play its best move immediately.
 - Click-to-move or drag-and-drop, with legal-move dots and capture rings.
 - A promotion picker for choosing the piece.
 - **Resign** and **flip board** (⌘F).
 - Detects checkmate, stalemate, threefold repetition, the 50-move rule, and insufficient material.
-- **Take back allowed** (switch on Home, off by default). When it's off, moves are final, as in a real game. When it's on, go back to any earlier position where it's your move and play a different move. Every later move is dropped and Stockfish replies from there. This works even while Stockfish is thinking, or after the game has ended (resigned or mated).
+- **Allow take-backs** (switch on Home, off by default). When it's off, moves are final, as in a real game. When it's on, go back to any earlier position where it's your move and play a different move. Every later move is dropped and Stockfish replies from there. This works even while Stockfish is thinking, or after the game has ended (resigned or mated).
 
 ### Browsing the game
 - **Click any move** in the move list to see the position after it.
 - **← / →** step back and forward one move. **↑** jumps to the start, **↓** to the latest move.
 - **|< < > >|** buttons in the control bar do the same.
-- Normally you can only move on the live (latest) position. With **Take back allowed**, you can also move on an earlier position where it's your turn; positions where it's Stockfish's turn stay view-only. When Stockfish moves, the board jumps back to the live position.
+- Normally you can only move on the live (latest) position. With **Allow take-backs**, you can also move on an earlier position where it's your turn; positions where it's Stockfish's turn stay view-only. When Stockfish moves, the board jumps back to the live position.
 - The line under the move list shows **only the game result**, e.g. "White won by resignation", "Black won by checkmate" or "Draw by threefold repetition". It stays empty during play, apart from a small spinner while Stockfish thinks and an error if the engine can't start.
 
 ### Game review (Stockfish)
@@ -57,7 +57,7 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
   - Super GM: every inaccuracy or worse.
 - Pick which side to review (White / Black). Click a key moment to see the position before the move.
 - The marks also appear in the move list (e.g. ♘f6**?**).
-- Reviews are saved (`~/Library/Application Support/ChessPlay/Reviews/`), so reopening the same game shows its review without running Stockfish again. **Re-run** checks it again.
+- Reviews are saved (`~/Library/Application Support/ChessPlay/Reviews/`), so reopening the same game shows its review without running Stockfish again. **Analyse again** checks it again.
 
 ### AI explanations (local)
 - After the Stockfish review, **Explain with AI** has the local AI (set up in Settings, ⌘,) explain each key moment at your level, then sum up the game. Nothing leaves the Mac.
@@ -105,16 +105,16 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 ### Local AI settings (⌘,)
 - **ChessPlay → Settings… (⌘,) → AI** sets up the local AI that will explain reviews. It runs on this Mac (LM Studio, Ollama or llama.cpp); nothing leaves the Mac.
 - **Server**: found automatically on first open (LM Studio 1234, Ollama 11434, llama.cpp 8080), or type an address. **Detect** looks again.
-- **Model**: the server's chat models (embedding models hidden). With LM Studio it shows whether the model is loaded and its context size. Reviews need **8K tokens** of context. If it has less, or isn't loaded, **Load with 16K context** loads it (it unloads an old copy first).
+- **Model**: the server's chat models (embedding models hidden). With LM Studio it shows **Ready**, **Not loaded** or a warning when the model was loaded with too little context (reviews need 8K tokens). **Load** / **Reload** loads it with 16K context (it unloads an old copy first).
 - **No thinking mode**: thinking models like Gemma 4 are always asked to answer directly (`reasoning_effort: "none"`). Stockfish has already found the moves and the AI only explains the facts it is given; thinking would use up the answer length and turn a 2 s answer into about a minute.
-- **Test connection** streams a one-sentence answer and shows the time and speed (Gemma 4 12B, 4-bit MLX, on an M4: about 2 s, 17 tokens/s).
+- **Test connection** streams a one-sentence answer and shows how long it took (Gemma 4 12B, 4-bit MLX, on an M4: about 2–3 s).
 
 ### FEN / PGN
 - **Copy FEN** (⇧⌘C): copies the position currently on the board, including a browsed position.
 - **Copy PGN** (⌥⌘C): copies the whole game with headers. If the game started from a FEN, the PGN includes the `SetUp`/`FEN` tags.
-- **Play from a position**: on Home, choose *Start from: FEN / PGN* (or File → *New Game from Position…*, ⇧⌘N). Paste a FEN, a full PGN, or just moves like `1. e4 e5 2. Nf3`.
+- **Play from a position**: on Home, choose *Start from: Position* (or File → *New Game from Position…*, ⇧⌘N). Paste a FEN, a full PGN, or just moves like `1. e4 e5 2. Nf3`.
   - The parser handles comments `{…}`, variations `(…)`, NAGs `$1`, `!?` marks, `0-0`, and moves with or without move numbers.
-  - Home tells you what it read ("Game with 10 half-moves · White to move") or why it can't be used (e.g. missing king, illegal move "Ke3" at move 1).
+  - Home tells you what it read ("Game loaded after 5... Nf6 · White to move") or why it can't be used (e.g. missing king, illegal move "Ke3" at move 1).
   - A loaded PGN keeps its moves, so you can browse them.
 - *New Game from Position* (⇧⌘N) fills in the clipboard for you if it holds a FEN or PGN.
 - The copy menu is also in the control bar (📄 icon).
@@ -137,7 +137,7 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 - **Stockfish 19**, bundled inside the app (`Contents/Resources/Engines/stockfish`). It was copied from Homebrew into `Resources/Engines/`; the neural network is built into the single 100 MB file, which needs only macOS's own libraries. It runs as a child process and talks the UCI protocol.
 - If the bundled copy is missing, the app falls back to Homebrew's `/opt/homebrew/bin/stockfish`.
 - The binary is **not kept in git** (too big). `scripts/copy_stockfish.sh` copies it again from Homebrew. Stockfish is GPLv3; its licence is kept next to it as `Stockfish-Copying.txt`.
-- Settings: `Threads` = half the CPU cores, `Hash` = 256 MB, `UCI_LimitStrength false`.
+- Settings: `Threads` = half the CPU cores, `Hash` = 256 MB, `UCI_LimitStrength false`, `Skill Level` from Home.
 
 ### Engine strength (why there's no Elo slider)
 Early versions had an Elo slider using Stockfish's `UCI_Elo`. A "1800" engine turned out to be easy to beat. From Stockfish 19's source (`search.h`, `Skill`):
@@ -147,7 +147,7 @@ Early versions had an Elo slider using Stockfish's `UCI_Elo`. A "1800" engine tu
 - The scale is calibrated against other engines, not against humans.
 - Measured over 3 self-play games checked by full-strength Stockfish: **1–3 blunders and 6–11 mistakes per game**.
 
-Since lower-strength play happens on chess.com anyway, ChessPlay always uses **full strength** and only the time varies.
+So ChessPlay uses Stockfish's **Skill Level** (0–20) instead, labelled in plain words rather than engine Elo numbers, which mean little to human players.
 
 ### "Up to N seconds" time management
 GUIs like Fritz give the engine a **clock** rather than a fixed time, and let its own time management decide.

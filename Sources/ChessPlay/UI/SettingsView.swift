@@ -57,7 +57,7 @@ final class AISettingsModel: ObservableObject {
     func detect() async {
         status = .checking
         if let i = await LocalLLMClient.detect(saved: server) { found(i) }
-        else { status = .failed("No AI server found on this Mac. In LM Studio, open the Developer tab and start the server, then press Detect again.") }
+        else { status = .failed("No local AI server found. Start LM Studio, Ollama or another local AI app, then press Detect.") }
     }
 
     private func found(_ i: LLMServerInfo) {
@@ -126,20 +126,20 @@ struct AISettingsPane: View {
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { Task { await model.refresh(detectIfNeeded: false) } }
                     Button("Detect") { Task { await model.detect() } }
-                        .help("Look for LM Studio (1234), Ollama (11434) or llama.cpp (8080) on this Mac")
+                        .help("Find a local AI server")
                 }
                 serverStatus
             } header: {
                 Text("Local AI server")
             } footer: {
-                Text("The AI runs on this Mac. Nothing about your games leaves it.")
+                Text("Your games never leave this Mac.")
                     .foregroundStyle(.secondary)
             }
 
             if let info = model.info {
                 Section("Model") {
                     if info.models.isEmpty {
-                        Text("The server has no chat models. Download one in LM Studio (e.g. Gemma 4 12B).")
+                        Text("No models found. Download one in your AI app, for example Gemma 4 12B.")
                             .foregroundStyle(.secondary)
                     } else {
                         Picker("Model", selection: $model.chosenModel) {
@@ -174,8 +174,7 @@ struct AISettingsPane: View {
         case .unknown, .checking:
             HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Checking…").foregroundStyle(.secondary) }
         case .found(let info):
-            Label("\(info.name) is running · \(info.models.count) chat model\(info.models.count == 1 ? "" : "s")",
-                  systemImage: "checkmark.circle.fill")
+            Label("Connected to \(info.name)", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
         case .failed(let message):
             Label(message, systemImage: "xmark.octagon.fill")
@@ -188,22 +187,19 @@ struct AISettingsPane: View {
         let enough = (m.loadedContext ?? 0) >= AISettings.minimumContext
         VStack(alignment: .leading, spacing: 6) {
             switch (kind, m.isLoaded, m.loadedContext) {
-            case (.lmStudio, true, let ctx?) where enough:
-                Label("Loaded · context \(ctx.formatted()) tokens (enough)", systemImage: "checkmark.circle")
+            case (.lmStudio, true, _?) where enough:
+                Label("Ready", systemImage: "checkmark.circle")
                     .foregroundStyle(.secondary)
-            case (.lmStudio, true, let ctx?):
-                Label("Loaded with only \(ctx.formatted()) tokens of context. Reviews need at least \(AISettings.minimumContext.formatted()).",
-                      systemImage: "exclamationmark.triangle.fill")
+            case (.lmStudio, true, _?):
+                Label("Loaded with too little memory for reviews", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                loadButton("Reload with 16K context")
+                loadButton("Reload")
             case (.lmStudio, _, _):
-                Label("Not loaded. LM Studio loads it on first use, or load it now.", systemImage: "moon.zzz")
+                Label("Not loaded", systemImage: "moon.zzz")
                     .foregroundStyle(.secondary)
-                loadButton("Load with 16K context")
+                loadButton("Load")
             default:
-                Label("Context size unknown for this server. Make sure the model runs with at least 8K tokens.",
-                      systemImage: "info.circle")
-                    .foregroundStyle(.secondary)
+                EmptyView()
             }
             if let e = model.loadError {
                 Text(e).font(.caption).foregroundStyle(.red)
@@ -219,7 +215,7 @@ struct AISettingsPane: View {
                 .disabled(model.loading)
             if model.loading {
                 ProgressView().controlSize(.small)
-                Text("Loading… this can take a minute").font(.caption).foregroundStyle(.secondary)
+                Text("Loading…").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -232,10 +228,10 @@ struct AISettingsPane: View {
             Text(text.isEmpty ? (thinking ? "Thinking…" : "Waiting for the model…") : text)
                 .foregroundStyle(text.isEmpty ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
-        case .done(let text, let seconds, let tps):
+        case .done(let text, let seconds, _):
             VStack(alignment: .leading, spacing: 4) {
                 Text(text).fixedSize(horizontal: false, vertical: true)
-                Text(String(format: "Answered in %.1f s", seconds) + (tps.map { String(format: " · %.0f tokens/s", $0) } ?? ""))
+                Text(String(format: "Answered in %.1f s", seconds))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -254,9 +250,9 @@ struct PieceLookPane: View {
 
     var body: some View {
         Form {
-            Section("Piece look") {
-                row("Sharpness", value: $sharpness, note: "0 = soft ivory and charcoal, 100 = pure white and black. Default 40.")
-                row("Shadow", value: $shadow, note: "0 = no shadow, 100 = darkest. Default 43.")
+            Section("Pieces") {
+                row("Sharpness", value: $sharpness)
+                row("Shadow", value: $shadow)
                 Button("Restore Defaults") { sharpness = GameAssets.defaultSharpness; shadow = GameAssets.defaultShadow }
             }
         }
@@ -264,7 +260,7 @@ struct PieceLookPane: View {
         .frame(width: 460)
     }
 
-    private func row(_ title: String, value: Binding<Double>, note: String) -> some View {
+    private func row(_ title: String, value: Binding<Double>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title)
@@ -274,7 +270,6 @@ struct PieceLookPane: View {
                     .frame(width: 36, alignment: .trailing)
                     .font(.body.bold())
             }
-            Text(note).font(.caption).foregroundStyle(.secondary)
         }
     }
 }

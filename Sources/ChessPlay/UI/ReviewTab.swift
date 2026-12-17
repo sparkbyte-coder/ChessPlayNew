@@ -50,13 +50,12 @@ struct ReviewTab: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            .help("Whose moves to review")
             Picker("Level", selection: $controller.reviewLevel) {
                 ForEach(ReviewLevel.allCases) { Text($0.title).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
-            .help("Your strength: decides how many moments are explained")
+            .help("Your level")
             Spacer(minLength: 0)
         }
         .controlSize(.small)
@@ -64,10 +63,6 @@ struct ReviewTab: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Stockfish checks every move of the game and marks the mistakes. Then you see the key moments for your level.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             Button {
                 controller.startReview()
             } label: {
@@ -76,7 +71,7 @@ struct ReviewTab: View {
             .buttonStyle(PillButtonStyle(prominent: true, compact: true))
             .disabled(!controller.canReview)
             if !controller.canReview {
-                Text(controller.game.moves.isEmpty ? "No moves to review yet." : "Available when the game is over.")
+                Text(controller.game.moves.isEmpty ? "No moves yet." : "Finish the game to review it.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
@@ -100,8 +95,7 @@ struct ReviewTab: View {
     }
 
     private var progressText: String {
-        var s = "Position \(min(reviewer.done + 1, max(1, reviewer.total))) of \(reviewer.total)"
-        if reviewer.currentDepth > 0 { s += " · depth \(reviewer.currentDepth)" }
+        var s = "Analysing move \(min(reviewer.done + 1, max(1, reviewer.total))) of \(reviewer.total)"
         if let left = reviewer.secondsLeft {
             s += left < 60 ? " · under a minute left" : " · about \(Int((left / 60).rounded())) min left"
         }
@@ -127,10 +121,6 @@ struct ReviewTab: View {
         let moments = review.keyMoments(for: side, level: level)
         return VStack(alignment: .leading, spacing: 14) {
             accuracyRow(review)
-            Text(summaryLine(review, side: side))
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
 
             Picker("Show", selection: $page) {
                 Text(Page.moments.rawValue).tag(Page.moments)
@@ -147,11 +137,8 @@ struct ReviewTab: View {
             }
 
             HStack {
-                Text(review.depth > 0 ? "\(review.engine) · depth \(review.depth), up to 4 s per position" : "\(review.engine) · quick check")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.tertiary)
                 Spacer()
-                Button("Re-run") { controller.startReview() }
+                Button("Analyse again") { controller.startReview() }
                     .buttonStyle(.link)
                     .font(.system(size: 11))
             }
@@ -185,10 +172,10 @@ struct ReviewTab: View {
         let w = writer.walkthrough
         VStack(alignment: .leading, spacing: 14) {
             switch writer.state {
-            case .writingChapter(let i, let n, let thinking):
+            case .writingChapter(let i, let n, _):
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("\(modelName) is \(thinking ? "thinking about" : "writing") part \(i + 1) of \(n)…")
+                    Text("Writing part \(i + 1) of \(n)…")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -231,7 +218,7 @@ struct ReviewTab: View {
                             Label(w == nil ? "Write move-by-move review" : "Finish the review", systemImage: "text.book.closed")
                         }
                         .buttonStyle(PillButtonStyle(prominent: true, compact: true))
-                        Text("\(modelName) goes through every move at \(level.title) level, in \(chapters.count) parts. \(walkEstimate(chapters, level: level)) It runs on this Mac.")
+                        Text(walkEstimate(chapters, level: level))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -289,7 +276,7 @@ struct ReviewTab: View {
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
             if !unknown.isEmpty {
-                Text("⚠ Not from the game or Stockfish: \(unknown.joined(separator: ", "))")
+                Text("⚠ Unverified: \(unknown.joined(separator: ", "))")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.orange)
             }
@@ -299,14 +286,13 @@ struct ReviewTab: View {
         .background(RoundedRectangle(cornerRadius: 5).fill(shown ? Color.accentColor.opacity(0.10) : .clear))
         .contentShape(Rectangle())
         .onTapGesture { controller.goTo(ply: ply + 1) }   // the position after the move
-        .help("Show the position after this move")
     }
 
     /// Rough time for the whole move-by-move review with a local model (~17 tokens/s, ~60% of the limit).
     private func walkEstimate(_ chapters: [ReviewPrompts.Chapter], level: ReviewLevel) -> String {
         let tokens = chapters.reduce(0) { $0 + ReviewPrompts.chapterMaxTokens(level, plies: $1.plies.count) }
         let minutes = Int((Double(tokens) * 0.6 / 17 / 60).rounded(.up))
-        return "About \(minutes) min."
+        return "About \(minutes) min"
     }
 
     private func walk(_ review: GameReview, fresh: Bool) {
@@ -339,19 +325,6 @@ struct ReviewTab: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(s == controller.reviewSide ? 0.06 : 0.025)))
             }
         }
-    }
-
-    /// One app-written line, e.g. "Black: 1 blunder, 2 mistakes. Accuracy 71%."
-    private func summaryLine(_ review: GameReview, side: Side) -> String {
-        let name = side == .white ? "White" : "Black"
-        let parts = [(MoveVerdict.blunder, "blunder"), (.mistake, "mistake"), (.inaccuracy, "inaccuracy")]
-            .compactMap { v, word -> String? in
-                let n = review.count(v, for: side)
-                guard n > 0 else { return nil }
-                return "\(n) \(n == 1 ? word : (word == "inaccuracy" ? "inaccuracies" : word + "s"))"
-            }
-        let acc = review.accuracy(for: side).map { String(format: "Accuracy %.0f%%.", $0) } ?? ""
-        return parts.isEmpty ? "\(name) made no errors. \(acc)" : "\(name): " + parts.joined(separator: ", ") + ". " + acc
     }
 
     private func momentCard(_ m: MoveReview, level: ReviewLevel) -> some View {
@@ -396,7 +369,6 @@ struct ReviewTab: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { controller.goTo(ply: m.ply) }   // the position before the move
-        .help("Show the position before this move")
     }
 
     // MARK: AI
@@ -480,7 +452,6 @@ struct ReviewTab: View {
                         Button("Rewrite") { explain(review, fresh: true) }
                             .buttonStyle(.link)
                             .font(.system(size: 11))
-                            .help("Ask \(modelName) to write the explanations again")
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
@@ -488,10 +459,6 @@ struct ReviewTab: View {
                             Label(e == nil ? "Explain with AI" : "Finish explaining", systemImage: "sparkles")
                         }
                         .buttonStyle(PillButtonStyle(prominent: true, compact: true))
-                        Text("\(modelName) explains \(moments.isEmpty ? "the game" : "each key moment") at \(level.title) level. It runs on this Mac.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -505,7 +472,7 @@ struct ReviewTab: View {
         } else {
             what = "the summary"
         }
-        return "\(modelName) is \(thinking ? "thinking about" : "writing") \(what)…"
+        return "Writing \(what)…"
     }
 
     private func explain(_ review: GameReview, fresh: Bool) {
@@ -539,10 +506,10 @@ struct ReviewTab: View {
                 let card = ReviewPrompts.card(for: m, game: controller.game, level: level)
                 let unknown = ReviewPrompts.unknownMoves(in: note, allowed: card.moves)
                 if !unknown.isEmpty {
-                    Label("Not from Stockfish: \(unknown.joined(separator: ", ")). Check these moves.", systemImage: "exclamationmark.triangle")
+                    Label("Unverified: \(unknown.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.orange)
-                        .help("The AI mentioned moves that aren't in Stockfish's facts; they may be wrong.")
+                        .help("Not in Stockfish's analysis")
                 }
             }
         } else if writingThis {

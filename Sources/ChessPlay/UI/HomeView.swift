@@ -20,34 +20,36 @@ struct HomeView: View {
         }()
         let ready: Bool = { if case .success = prepared { return true }; return false }()
 
-        GeometryReader { window in
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 28) {
-                SetupHeader(title: "New Game", subtitle: controller.opponentLine)
+        VStack(spacing: 0) {
+            GeometryReader { window in
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 30) {
+                        SetupHeader(title: "New Game")
 
-                HStack(alignment: .top, spacing: 36) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        startFromSection(prepared, custom: custom)
-                        playAsSection(custom: custom, toMove: toMove)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                        HStack(alignment: .top, spacing: 40) {
+                            VStack(alignment: .leading, spacing: 26) {
+                                startFromSection(prepared, custom: custom)
+                                playAsSection(custom: custom, toMove: toMove)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
 
-                    VStack(alignment: .leading, spacing: 24) {
-                        strengthSection
-                        timeSection
-                        optionsSection
+                            VStack(alignment: .leading, spacing: 26) {
+                                strengthSection
+                                timeSection
+                                optionsSection
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.horizontal, 44).padding(.top, 36).padding(.bottom, 28)
+                    .frame(maxWidth: 1000)
+                    // Centred in a big window; scrolls only if the window is too small.
+                    .frame(maxWidth: .infinity, minHeight: window.size.height)
                 }
-
-                actionBar(ready: ready)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.horizontal, 44).padding(.vertical, 36)
-            .frame(maxWidth: 1000)
-            // Centred in a big window; scrolls only if the window is too small.
-            .frame(maxWidth: .infinity, minHeight: window.size.height)
-        }
-        .scrollBounceBehavior(.basedOnSize)
+            // Always visible, however small the window.
+            actionBar(ready: ready)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .animation(.easeOut(duration: 0.18), value: controller.settings.startFrom)
@@ -63,9 +65,9 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: "Start from")
             HStack(spacing: 10) {
-                startTile(.standard, icon: "checkerboard.rectangle", title: "Standard", subtitle: "Normal start")
-                startTile(.custom, icon: "doc.text", title: "FEN / PGN", subtitle: "Paste a game")
-                startTile(.endgame, icon: "flag.checkered", title: "Endgame", subtitle: "Basic mates")
+                startTile(.standard, icon: "checkerboard.rectangle", title: "Standard")
+                startTile(.custom, icon: "doc.text", title: "From Position")
+                startTile(.endgame, icon: "flag.checkered", title: "Endgames")
             }
             if controller.settings.startFrom == .endgame { endgamePicker }
             if custom {
@@ -102,17 +104,6 @@ struct HomeView: View {
             }
             .disabled(custom && toMove == nil)
             .opacity(custom && toMove == nil ? 0.5 : 1)
-            if controller.settings.startFrom == .endgame {
-                Label("You have the pieces and the first move. A new position every game",
-                      systemImage: "info.circle")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-            }
-            if custom {
-                Label(hint(toMove), systemImage: "info.circle")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 
@@ -143,31 +134,27 @@ struct HomeView: View {
                     }
                 }
             }
-            Label(controller.settings.endgame.hint, systemImage: "lightbulb")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
-    private func startTile(_ option: StartFrom, icon: String, title: String, subtitle: String) -> some View {
-        ChoiceTile(selected: controller.settings.startFrom == option, height: 58, action: {
+    private func startTile(_ option: StartFrom, icon: String, title: String) -> some View {
+        let selected = controller.settings.startFrom == option
+        return ChoiceTile(selected: selected, height: 72, action: {
             controller.settings.startFrom = option
             if controller.settings.colour == .sideToMove { controller.settings.colour = .white }
         }) {
-            HStack(spacing: 10) {
+            VStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(controller.settings.startFrom == option ? Theme.accent : .secondary)
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
+                    .font(.system(size: 19, weight: .regular))
+                    .foregroundStyle(selected ? Theme.accent : .secondary)
+                    .frame(height: 24)
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 8)
         }
     }
 
@@ -178,7 +165,7 @@ struct HomeView: View {
                 .scrollContentBackground(.hidden)
                 .padding(8)
             if controller.settings.startText.isEmpty {
-                Text("Paste a FEN like  rnbqkbnr/pppppppp/8/…  or a PGN like  1. e4 e5 2. Nf3 …")
+                Text("Paste FEN or PGN")
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 13).padding(.vertical, 8)
@@ -196,23 +183,20 @@ struct HomeView: View {
         switch prepared {
         case .success(let g):
             let side = g.current.sideToMove == .white ? "White" : "Black"
-            let what = g.moves.isEmpty ? "Position" : "\(g.moves.count) half-moves"
+            let what: String = {
+                guard let san = g.sans.last, g.positions.count >= 2 else { return "Position loaded" }
+                let before = g.positions[g.positions.count - 2]
+                let label = "\(before.fullmoveNumber)\(before.sideToMove == .white ? "." : "...") \(san)"
+                return "Game loaded after \(label)"
+            }()
             StatusPill(text: "\(what) · \(side) to move", icon: "checkmark.circle.fill", color: Color(hex: 0x2E9D5B))
         case .failure(let e):
             if controller.settings.startText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                StatusPill(text: "Waiting for a FEN or PGN", icon: "circle.dashed", color: .secondary)
+                EmptyView()
             } else {
                 StatusPill(text: e.localizedDescription, icon: "exclamationmark.triangle.fill", color: Theme.accent)
             }
         }
-    }
-
-    private func hint(_ toMove: Side?) -> String {
-        guard let toMove else { return "Paste a position to choose your side" }
-        let name = toMove == .white ? "White" : "Black"
-        let you: Side = controller.settings.colour == .black ? .black : .white
-        return you == toMove ? "\(name) to move in this position, so you move first"
-                             : "\(name) to move in this position, so Stockfish moves first"
     }
 
     // MARK: Stockfish
@@ -220,16 +204,12 @@ struct HomeView: View {
     private var strengthSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             let level = controller.settings.skillLevel
-            SectionLabel(title: "Strength", trailing: "Stockfish Skill Level")
+            SectionLabel(title: "Strength")
             HStack(spacing: 14) {
                 Slider(value: Binding(get: { Double(controller.settings.skillLevel) },
                                       set: { controller.settings.skillLevel = Int($0.rounded()) }),
                        in: 0...20, step: 1) {
                     EmptyView()
-                } minimumValueLabel: {
-                    Text("0").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                } maximumValueLabel: {
-                    Text("20").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                 }
                 .tint(Theme.accent)
                 VStack(alignment: .trailing, spacing: 0) {
@@ -245,15 +225,12 @@ struct HomeView: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
-            Label("Elo on the engine rating list (CCRL Blitz), not a human rating", systemImage: "info.circle")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
         }
     }
 
     private var timeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: "Stockfish thinks up to", trailing: "per move")
+            SectionLabel(title: "Time per move")
             HStack(spacing: 8) {
                 ForEach(times, id: \.value) { t in
                     ChoiceTile(selected: controller.settings.thinkTimeMs == t.ms, height: 62,
@@ -270,12 +247,6 @@ struct HomeView: View {
                     }
                 }
             }
-            Label(controller.settings.thinkTimeMs == nil
-                  ? "Thinks until you press Move now (⌘.)"
-                  : "Moves quickly when it's easy, uses the full time when it's critical",
-                  systemImage: "info.circle")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -284,35 +255,29 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: "Options")
             VStack(spacing: 6) {
-                optionRow(icon: "book.closed", title: "Opening book",
-                          subtitle: bookAvailable
-                            ? "Varies Stockfish's openings from game to game"
-                            : "No book found (Resources/book.bin)",
-                          isOn: $controller.settings.useBook, enabled: bookAvailable)
-                optionRow(icon: "arrow.uturn.backward", title: "Take back allowed",
-                          subtitle: "Go back to any move and play a different one from there",
+                // The book only matters from the normal starting position.
+                if controller.settings.startFrom == .standard {
+                    optionRow(icon: "book.closed", title: "Opening book",
+                              isOn: $controller.settings.useBook, enabled: bookAvailable)
+                }
+                optionRow(icon: "arrow.uturn.backward", title: "Allow take-backs",
                           isOn: $controller.settings.takeBackAllowed)
             }
         }
     }
 
-    private func optionRow(icon: String, title: String, subtitle: String,
+    private func optionRow(icon: String, title: String,
                            isOn: Binding<Bool>, enabled: Bool = true) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Theme.accent)
                 .frame(width: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(subtitle)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(title).font(.system(size: 13, weight: .medium))
             Spacer()
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
+                .tint(Theme.accent)
                 .labelsHidden()
                 .disabled(!enabled)
         }
@@ -323,26 +288,31 @@ struct HomeView: View {
     // MARK: Actions
 
     private func actionBar(ready: Bool) -> some View {
-        HStack(spacing: 10) {
-            Spacer()
-            if controller.hasGame {
-                Button {
-                    controller.resumeGame()
-                } label: {
-                    Label("Resume Game", systemImage: "arrow.uturn.forward")
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 10) {
+                Spacer()
+                if controller.hasGame {
+                    Button {
+                        controller.resumeGame()
+                    } label: {
+                        Label("Resume Game", systemImage: "arrow.uturn.forward")
+                    }
+                    .buttonStyle(PillButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                    .help("Back to the game in progress (Esc)")
                 }
-                .buttonStyle(PillButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .help("Back to the game in progress (Esc)")
+                Button {
+                    controller.startNewGame()
+                } label: {
+                    Label("Start Game", systemImage: "play.fill")
+                }
+                .buttonStyle(PillButtonStyle(prominent: true))
+                .keyboardShortcut(.defaultAction)
+                .disabled(!ready)
             }
-            Button {
-                controller.startNewGame()
-            } label: {
-                Label("Start Game", systemImage: "play.fill")
-            }
-            .buttonStyle(PillButtonStyle(prominent: true))
-            .keyboardShortcut(.defaultAction)
-            .disabled(!ready)
+            .padding(.horizontal, 24).padding(.vertical, 12)
         }
+        .background(.bar)
     }
 }

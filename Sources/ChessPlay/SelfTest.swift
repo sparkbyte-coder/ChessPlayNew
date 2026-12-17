@@ -195,8 +195,9 @@ enum SelfTest {
             }
         }
         /// Renders Home through a real window of the given size, so live layout runs and AppKit controls draw.
-        func snap(_ name: String, width: CGFloat = 1100, height: CGFloat = 760) async {
-            let host = NSHostingView(rootView: HomeView(controller: c).environment(\.colorScheme, .light))
+        func snap(_ name: String, width: CGFloat = 1100, height: CGFloat = 760, dark: Bool = false) async {
+            let host = NSHostingView(rootView: HomeView(controller: c).environment(\.colorScheme, dark ? .dark : .light))
+            host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                                styleMask: [.borderless], backing: .buffered, defer: false)
             win.contentView = host
@@ -212,6 +213,7 @@ enum SelfTest {
         c.settings = GameSettings(colour: .white, thinkTimeMs: 5000)
         await snap("home-standard")
         await snap("home-standard-min-window", width: 900, height: 640)
+        await snap("home-standard-dark", dark: true)
         var gs = GameSettings(colour: .white, thinkTimeMs: nil)
         gs.startFrom = .custom
         c.settings = gs

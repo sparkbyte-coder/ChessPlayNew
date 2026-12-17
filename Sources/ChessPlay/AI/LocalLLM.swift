@@ -54,7 +54,7 @@ enum LLMError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .badURL(let s): "“\(s)” is not a valid server address."
-        case .notRunning(let s): "No AI server answers at \(s). Start LM Studio's server (Developer tab → Start) and try again."
+        case .notRunning(let s): "No AI server at \(s). Start your local AI app and try again."
         case .http(let code, let msg): msg.isEmpty ? "The server answered with error \(code)." : "The server says: \(msg)"
         case .emptyReply: "The model sent an empty answer."
         }

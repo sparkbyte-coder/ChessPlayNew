@@ -134,11 +134,11 @@ final class GameController: ObservableObject {
         analyzer.analyze(command: cmd, position: shownPosition)
     }
 
-    /// "Up to 2 s per move" / "No time limit".
+    /// "2 s per move" / "No time limit".
     var thinkTimeLabel: String {
         guard let ms = settings.thinkTimeMs else { return "No time limit" }
         let t = ms % 1000 == 0 ? "\(ms / 1000) s" : String(format: "%.1f s", Double(ms) / 1000)
-        return "Up to \(t) per move"
+        return "\(t) per move"
     }
 
     var engineLabel: String {
@@ -479,14 +479,17 @@ final class GameController: ObservableObject {
     }
 }
 
-/// Stockfish Skill Levels and their approximate CCRL Blitz Elo, from the
-/// UCI_Elo → Skill Level fit in Stockfish's search.h, inverted.
+/// Stockfish Skill Levels in plain words.
 enum SkillLevel {
-    static let elo: [Int] = [1350, 1444, 1566, 1729, 1953, 2197, 2383, 2518, 2624, 2711,
-                             2786, 2851, 2910, 2963, 3012, 3057, 3099, 3139, 3176, 3190]
-
-    /// "≈ 1953 Elo", or "Full strength" for level 20.
     static func description(_ level: Int) -> String {
-        level >= 20 ? "Full strength" : "≈ \(elo[max(0, level)]) Elo"
+        switch level {
+        case ..<3: "Beginner"
+        case 3...5: "Casual"
+        case 6...9: "Club"
+        case 10...13: "Strong"
+        case 14...17: "Expert"
+        case 18...19: "Master"
+        default: "Maximum"
+        }
     }
 }

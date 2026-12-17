@@ -5,7 +5,6 @@ import ChessCore
 
 struct SetupHeader: View {
     let title: String
-    let subtitle: String
 
     var body: some View {
         HStack(spacing: 14) {
@@ -14,13 +13,8 @@ struct SetupHeader: View {
                 .frame(width: 48, height: 48)
                 .overlay(PieceView(piece: Piece(.knight, .white), size: 40))
                 .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 22, weight: .bold))
-                Text(subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-            }
+            Text(title)
+                .font(.system(size: 22, weight: .bold))
             Spacer()
         }
     }
@@ -75,11 +69,5 @@ struct StatusPill: View {
             .lineLimit(1)
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(Capsule().fill(color.opacity(0.1)))
-    }
-}
-
-extension GameController {
-    var opponentLine: String {
-        "vs \(engineName) · \(settings.skillLevel >= 20 ? "full strength" : "level \(settings.skillLevel)")"
     }
 }

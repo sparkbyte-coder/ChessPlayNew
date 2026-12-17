@@ -180,8 +180,6 @@ struct ControlBar: View {
         .confirmationDialog("Resign this game?", isPresented: $confirmResign) {
             Button("Resign", role: .destructive) { controller.resign() }
             Button("Keep Playing", role: .cancel) {}
-        } message: {
-            Text("\(controller.engineName) will be scored as the winner.")
         }
     }
 

@@ -39,7 +39,6 @@ struct SidePanel: View {
                         Label("Review", systemImage: "sparkle.magnifyingglass")
                     }
                     .buttonStyle(PillButtonStyle(compact: true))
-                    .help("Stockfish checks every move and marks the mistakes")
                 }
             }
             .padding(.horizontal, 16)
@@ -109,7 +108,7 @@ extension SidePanel {
     fileprivate var levelBadge: some View {
         let level = controller.activeSkillLevel
         let full = level >= 20
-        return Text(full ? "Full strength" : "Level \(level) · \(SkillLevel.description(level))")
+        return Text("Level \(level) · \(SkillLevel.description(level))")
             .font(.system(size: 11, weight: .semibold))
             .monospacedDigit()
             .lineLimit(1)
@@ -117,7 +116,6 @@ extension SidePanel {
             .foregroundStyle(full ? Theme.accent : Color.primary.opacity(0.75))
             .padding(.horizontal, 7).padding(.vertical, 2)
             .background(Capsule().fill((full ? Theme.accent : Color.primary).opacity(0.08)))
-            .help("Stockfish Skill Level \(level) of 20 for this game")
     }
 }
 
