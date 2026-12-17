@@ -249,6 +249,8 @@ struct PieceView: View {
             Image(nsImage: img)
                 .interpolation(.none)
                 .frame(width: size, height: size)
+                // Soft drop shadow down-right (~10 px reach at 90 px squares).
+                .shadow(color: .black.opacity(0.34), radius: size * 0.05, x: size * 0.025, y: size * 0.035)
         } else {
             // Fallback when the piece files are missing.
             Text(Self.glyph(piece.kind))

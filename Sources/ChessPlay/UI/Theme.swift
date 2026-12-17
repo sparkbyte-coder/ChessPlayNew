@@ -18,14 +18,14 @@ enum LastMoveStyle: String, CaseIterable, Identifiable {
     var showsArrow: Bool { self != .highlight }
 }
 
-/// The classic wooden board colours used by many open-source chess programs.
+/// Soft grey-blue board colours.
 enum Theme {
-    static let lightSquare = Color(hex: 0xF0D9B5)
-    static let darkSquare = Color(hex: 0xB58863)
+    static let lightSquare = Color(hex: 0xE8E4DD)
+    static let darkSquare = Color(hex: 0x949EA9)
     static let arrowShaft = Color(hex: 0xE0B55F)
     static let arrowHead = Color(hex: 0xC8A150)
-    static let evalBlack = Color(hex: 0x5C4A3A)
-    static let evalWhite = Color(hex: 0xF0D9B5)
+    static let evalBlack = Color(hex: 0x79818B)
+    static let evalWhite = Color(hex: 0xE8E4DD)
     static let accent = Color(hex: 0xC8102E)
     static let coordinate = Color(hex: 0x8C8C8C)
     /// Last-move / selection highlight: #FFFF33 at 50% over the square.

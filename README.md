@@ -120,7 +120,8 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 - The copy menu is also in the control bar (📄 icon).
 
 ### Look and feel
-- The standard **Cburnett** pieces (the set Wikipedia and lichess use), the classic wooden board colours (light `#F0D9B5`, dark `#B58863`), a rounded board with a soft shadow, and coordinates outside the board (`A–H`, `1–8`).
+- The standard **Cburnett** pieces (the set Wikipedia and lichess use), recoloured softer: ivory `#F3EFE6` and charcoal `#383838` instead of pure white and black, each with a soft drop shadow down-right.
+- A soft grey-blue board (light `#E8E4DD`, dark `#949EA9`), rounded, with a wide soft shadow, and coordinates outside the board (`A–H`, `1–8`).
 - **Last move marking** (Game ▸ Last Move):
   - **Highlight Squares** (default): the from and to squares get `#FFFF33` at 50% opacity, shown instantly. A click-selected square uses the same yellow; nothing is highlighted while you drag.
   - **Arrow**: a gold gradient arrow, L-shaped for knight moves, with a rounded tail and a soft shadow. It fades in after the move.
@@ -296,7 +297,7 @@ ChessPlay is free software: you can redistribute it and/or modify it under the t
 | Part | Author | Licence | Source |
 |---|---|---|---|
 | **Stockfish 19** chess engine (bundled in the app, not in git) | The Stockfish developers | GPL-3.0 | [stockfishchess.org](https://stockfishchess.org), licence in `Resources/Engines/Stockfish-Copying.txt` |
-| **Cburnett** chess pieces (`Resources/Pieces/cburnett/`) | Colin M.L. Burnett | GPL-2.0-or-later (also offered under BSD-3-Clause, CC BY-SA 3.0 and GFDL) | [Wikimedia Commons: SVG chess pieces](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) |
+| **Cburnett** chess pieces (`Resources/Pieces/cburnett/`) | Colin M.L. Burnett (colours softened for ChessPlay) | GPL-2.0-or-later (also offered under BSD-3-Clause, CC BY-SA 3.0 and GFDL) | [Wikimedia Commons: SVG chess pieces](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces) |
 | **Opening names and lines** (`data/openings/`, source of `book.bin`) | lichess.org contributors | CC0 1.0 (public domain) | [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) |
 | **Polyglot Random64 key table** (`Resources/polyglot-random64.txt`) | Fabien Letouzey (Polyglot format); values as published in python-chess | GPL | [Polyglot book format](http://hgm.nubati.net/book_format.html) |
 
