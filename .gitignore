@@ -1,0 +1,10 @@
+# SwiftPM / Xcode build output
+.build/
+build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+DerivedData/
+.DS_Store
+
+# Bundled Stockfish binary (100 MB) — re-copy with scripts/copy_stockfish.sh
+Resources/Engines/stockfish
