@@ -5,6 +5,7 @@ struct ChessPlayApp: App {
     @StateObject private var controller = GameController()
     @AppStorage("lastMoveStyle") private var lastMoveStyle: LastMoveStyle = .highlight
     @AppStorage(Figurines.defaultsKey) private var figurines = true
+    @AppStorage(AppAppearance.defaultsKey) private var appearance: AppAppearance = .system
 
     init() {
         // Needed when launched as a bare executable (swift run) rather than a .app bundle.
@@ -15,7 +16,9 @@ struct ChessPlayApp: App {
         Window("ChessPlay", id: "main") {
             ContentView(controller: controller)
                 .frame(minWidth: 900, minHeight: 640)
+                .onChange(of: appearance) { _, a in a.apply() }
                 .onAppear {
+                    appearance.apply()
                     NSApplication.shared.activate()
                     if let out = SelfTest.outputPath {
                         controller.showHome = false
@@ -101,7 +104,7 @@ struct ContentView: View {
         } else {
             BoardSplit {
                 BoardPanel(controller: controller)
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .background(Theme.surface)
             } side: {
                 SidePanel(controller: controller)
             }

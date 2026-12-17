@@ -35,3 +35,40 @@ enum Theme {
     /// Board corner radius as a fraction of the board width (≈12 px on a 720 px board).
     static let cornerRadiusRatio: CGFloat = 12.0 / 720.0
 }
+
+/// Light, dark, or whatever macOS is set to (the default).
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system = "System", light = "Light", dark = "Dark"
+    var id: String { rawValue }
+    static let defaultsKey = "appearance"
+
+    /// Applies to every window, the Settings window included.
+    func apply() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+/// Backgrounds: the macOS colours in light mode; in dark mode a softer charcoal than the
+/// near-black macOS defaults.
+extension Theme {
+    /// Behind everything (window, side panel, Home).
+    static let canvas = adaptive(light: .windowBackgroundColor, dark: 0x2E3035)
+    /// Panels on the canvas (board area, move list, engine lines).
+    static let surface = adaptive(light: .textBackgroundColor, dark: 0x34363B)
+    /// Cards inside panels (review cards, table).
+    static let card = adaptive(light: .controlBackgroundColor, dark: 0x3C3F45)
+    /// Home's bottom bar in dark mode (light mode keeps the system bar material).
+    static let darkBar = Color(hex: 0x282A2E)
+
+    private static func adaptive(light: NSColor, dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            guard appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua else { return light }
+            return NSColor(srgbRed: CGFloat((dark >> 16) & 0xFF) / 255, green: CGFloat((dark >> 8) & 0xFF) / 255,
+                           blue: CGFloat(dark & 0xFF) / 255, alpha: 1)
+        })
+    }
+}

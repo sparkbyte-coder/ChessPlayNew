@@ -23,7 +23,7 @@ struct SidePanel: View {
                 case .review: ReviewTab(controller: controller, reviewer: controller.reviewer, writer: controller.writer)
                 }
             }
-                .background(Color(nsColor: .textBackgroundColor))
+                .background(Theme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.1)))
@@ -44,7 +44,7 @@ struct SidePanel: View {
             .padding(.horizontal, 16)
             .frame(height: 44)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.canvas)
     }
 
     private var tabBar: some View {
@@ -300,7 +300,7 @@ struct AnalysisSection: View {
         boxContent
             .padding(.horizontal, 4).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: Self.boxHeight, maxHeight: Self.boxHeight, alignment: .topLeading)
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(Theme.surface)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.1)))

@@ -164,7 +164,7 @@ struct ReviewTab: View {
                 Group {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
-                            PieceView(piece: Piece(.king, s), size: 20)
+                            PieceView(piece: Piece(.king, s), size: 20, icon: true)
                             Text(playerName(s))
                                 .font(.system(size: 13, weight: .medium))
                                 .lineLimit(1)
@@ -183,7 +183,7 @@ struct ReviewTab: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(selected ? Theme.accent.opacity(0.07) : Color(nsColor: .controlBackgroundColor))
+                            .fill(selected ? Theme.accent.opacity(0.07) : Theme.card)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -202,8 +202,8 @@ struct ReviewTab: View {
                 Text("Move quality")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                PieceView(piece: Piece(.king, .white), size: 20).frame(width: 46)
-                PieceView(piece: Piece(.king, .black), size: 20).frame(width: 46)
+                PieceView(piece: Piece(.king, .white), size: 20, icon: true).frame(width: 46)
+                PieceView(piece: Piece(.king, .black), size: 20, icon: true).frame(width: 46)
             }
             .padding(.bottom, 8)
             ForEach(shownClasses(review), id: \.self) { v in
@@ -304,7 +304,7 @@ struct ReviewTab: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(mine && notable ? color.opacity(0.10) : Color(nsColor: .controlBackgroundColor))
+                .fill(mine && notable ? color.opacity(0.10) : Theme.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -637,7 +637,7 @@ struct VerdictBadge: View {
 private struct Card: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(Color(nsColor: .controlBackgroundColor))
+            .fill(Theme.card)
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
     }
 }

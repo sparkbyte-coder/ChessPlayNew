@@ -258,7 +258,10 @@ struct BoardView: View {
 struct PieceView: View {
     let piece: Piece
     let size: CGFloat
+    /// Shown off the board (tiles, table headers): black pieces get a light rim in dark mode.
+    var icon = false
     @Environment(\.displayScale) private var scale
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(GameAssets.sharpnessKey) private var sharpness: Double = GameAssets.defaultSharpness
     @AppStorage(GameAssets.shadowKey) private var shadow: Double = GameAssets.defaultShadow
 
@@ -270,6 +273,8 @@ struct PieceView: View {
                 .frame(width: size, height: size)
                 // Soft drop shadow down-right (~10 px reach at 90 px squares).
                 .shadow(color: .black.opacity(shadow / 100), radius: size * 0.05, x: size * 0.025, y: size * 0.035)
+                .shadow(color: rim, radius: 0.7)
+                .shadow(color: rim, radius: 0.7)
         } else {
             // Fallback when the piece files are missing.
             Text(Self.glyph(piece.kind))
@@ -278,6 +283,10 @@ struct PieceView: View {
                 .shadow(color: .black.opacity(piece.side == .white ? 0.9 : 0.3), radius: 0.6)
                 .frame(width: size, height: size)
         }
+    }
+
+    private var rim: Color {
+        icon && colorScheme == .dark && piece.side == .black ? .white.opacity(0.6) : .clear
     }
 
     static func glyph(_ k: PieceKind) -> String {

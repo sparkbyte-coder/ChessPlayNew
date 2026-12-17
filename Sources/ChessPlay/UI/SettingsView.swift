@@ -6,6 +6,8 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
+            GeneralPane()
+                .tabItem { Label("General", systemImage: "gearshape") }
             AISettingsPane(model: model)
                 .tabItem { Label("AI", systemImage: "sparkles") }
             PieceLookPane()
@@ -240,6 +242,28 @@ struct AISettingsPane: View {
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Appearance: follow macOS (the default), or always light or dark.
+struct GeneralPane: View {
+    @AppStorage(AppAppearance.defaultsKey) private var appearance: AppAppearance = .system
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppAppearance.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } footer: {
+                Text("System follows the light or dark setting in macOS.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460)
+        .onChange(of: appearance) { _, a in a.apply() }
     }
 }
 

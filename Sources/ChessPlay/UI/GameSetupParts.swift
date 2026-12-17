@@ -11,7 +11,7 @@ struct SetupHeader: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(LinearGradient(colors: [Theme.lightSquare, Theme.darkSquare], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .frame(width: 48, height: 48)
-                .overlay(PieceView(piece: Piece(.knight, .white), size: 40))
+                .overlay(PieceView(piece: Piece(.knight, .white), size: 40, icon: true))
                 .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
             Text(title)
                 .font(.system(size: 22, weight: .bold))
@@ -62,7 +62,7 @@ struct ColourTile<Icon: View>: View {
 extension ColourTile where Icon == PieceView {
     init(controller: GameController, side: Side, toMove: Bool = false, name: String? = nil) {
         self.init(controller: controller, choice: side == .white ? .white : .black, toMove: toMove, name: name) {
-            PieceView(piece: Piece(.king, side), size: 40)
+            PieceView(piece: Piece(.king, side), size: 40, icon: true)
         }
     }
 }

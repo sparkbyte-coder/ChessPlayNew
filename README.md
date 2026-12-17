@@ -109,6 +109,7 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 - The copy menu is also in the control bar (📄 icon).
 
 ### Look and feel
+- **Light and dark mode.** ChessPlay follows the macOS setting by default; **Settings ▸ General** (⌘,) can keep it Light or Dark. Dark mode uses a soft charcoal (`#2E3035` / `#34363B` / `#3C3F45`) rather than near-black; the board keeps its colours.
 - The standard **Cburnett** pieces (the set Wikipedia and lichess use), with a soft drop shadow down-right. **Settings ▸ Pieces** (⌘,) has two sliders that update the board live: **Sharpness** blends from soft ivory `#F3EFE6` / charcoal `#383838` (0) to pure white and black (100), default 40; **Shadow** sets the shadow strength, default 43.
 - A soft grey-blue board (light `#E8E4DD`, dark `#949EA9`), rounded, with a wide soft shadow, and coordinates outside the board (`A–H`, `1–8`).
 - **Last move marking** (Game ▸ Last Move):
@@ -244,6 +245,7 @@ The icon is the Cburnett black bishop on a 2×2 corner of the ChessPlay board, i
   - `CHESSPLAY_UNLIMITED=1` tests Unlimited mode with automatic Move now.
   - `CHESSPLAY_BROWSE_PNG=path` also renders the board while browsing.
   - `CHESSPLAY_REFERENCE=1` (or `2`) renders 1.e4 e5 at 90 pt squares for a close look at the board and pieces.
+  - `CHESSPLAY_SCHEME=dark` renders any of the screens below in dark mode.
   - `CHESSPLAY_REVIEW_DIR=dir` reviews Morphy's Opera Game (quick: 0.4 s per position), prints the verdicts and key moments, and renders the Review tab to `dir`.
     - Add `CHESSPLAY_REVIEW_WALK=beginner` (or another level) for the move-by-move review instead. It prints the parts, the second part's fact card, the time per part and every comment, and renders the Move by move page.
     - Add `CHESSPLAY_REVIEW_WALK_ERROR=n` with `CHESSPLAY_REVIEW_WALK` to write only the in-depth note for the reviewed side's n-th error (quick check of the prompts).

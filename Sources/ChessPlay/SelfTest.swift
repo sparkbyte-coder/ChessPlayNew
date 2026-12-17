@@ -5,6 +5,9 @@ import ChessCore
 /// renders the board panel to a PNG, prints the PGN, and quits.
 @MainActor
 enum SelfTest {
+    /// CHESSPLAY_SCHEME=dark renders the screens in dark mode.
+    static let scheme: ColorScheme = ProcessInfo.processInfo.environment["CHESSPLAY_SCHEME"] == "dark" ? .dark : .light
+
     static var outputPath: String? {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--selftest") else { return nil }
@@ -22,7 +25,7 @@ enum SelfTest {
         let view = BoardPanel(controller: c)
             .frame(width: 830, height: 830)
             .background(Color.white)
-            .environment(\.colorScheme, .light)
+            .environment(\.colorScheme, SelfTest.scheme)
             .environment(\.displayScale, scale)
         let r = ImageRenderer(content: view)
         r.scale = scale
@@ -49,7 +52,7 @@ enum SelfTest {
         while case .running = m.test { try? await Task.sleep(for: .milliseconds(100)) }
         print("test: \(m.test)")
 
-        let host = NSHostingView(rootView: AISettingsPane(model: m).frame(width: 540).environment(\.colorScheme, .light))
+        let host = NSHostingView(rootView: AISettingsPane(model: m).frame(width: 540).environment(\.colorScheme, SelfTest.scheme))
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
         win.contentView = host
         host.frame = NSRect(x: 0, y: 0, width: 540, height: 520)
@@ -90,7 +93,7 @@ enum SelfTest {
             : ms.flatMap(Int.init).map { GameReviewer.Search(depth: nil, maxMs: $0, bookMs: 300) } ?? .quick
         print("loaded: \(c.isLoadedGame), tags White=\(c.game.tags["White"] ?? "-"), result tag \(c.game.recordedResult ?? "-"), canReview \(c.canReview)")
         func snap<V: View>(_ v: V, _ name: String, _ w: CGFloat, _ h: CGFloat) async {
-            let host = NSHostingView(rootView: v.environment(\.colorScheme, .light))
+            let host = NSHostingView(rootView: v.environment(\.colorScheme, SelfTest.scheme))
             let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h), styleMask: [.borderless], backing: .buffered, defer: false)
             win.contentView = host
             host.frame = NSRect(x: 0, y: 0, width: w, height: h)
@@ -101,7 +104,7 @@ enum SelfTest {
                 print("rendered \(name)")
             }
         }
-        await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-setup", 340, 420)
+        await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Theme.surface), "review-setup", 340, 420)
         let t0 = Date()
         c.startReview()
         while c.reviewState == .running { try? await Task.sleep(for: .milliseconds(200)) }
@@ -154,7 +157,7 @@ enum SelfTest {
                 c.writer.showForSelfTest(w)
                 c.goTo(ply: m.ply + 1)
                 print("opening: \(OpeningNames.classify(c.game).map { "\($0.opening.eco) \($0.opening.name) at ply \($0.ply)" } ?? "-")")
-                await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "walk-error-card", 340, 1250)
+                await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Theme.surface), "walk-error-card", 340, 1250)
                 if let b = a?.board, let line = b.line(for: m, game: c.game, plies: ReviewPrompts.walkLinePlies(level)) {
                     c.showLine(LineViewState(line: line, board: b, index: 0, title: "Line", ply: m.ply))
                     await snap(ContentView(controller: c), "walk-error-main", 1200, 800)
@@ -184,7 +187,7 @@ enum SelfTest {
                     }
                 }
                 await snap(ContentView(controller: c), "review-walk-peek", 1200, 800)
-                await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-walk-card", 340, 900)
+                await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Theme.surface), "review-walk-card", 340, 900)
                 c.writer.stop()
                 ReviewStore.deleteExplanations(key: key)
                 ReviewStore.deleteReview(key: key)
@@ -203,7 +206,7 @@ enum SelfTest {
                 for ply in ch.plies { print("  \(ReviewPrompts.label(ply, c.game))\(r.moves[ply].verdict.symbol): \(w?.note(ply) ?? "MISSING")") }
             }
             c.writer.objectWillChange.send()
-            await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-walk-\(level.rawValue)", 340, 2400)
+            await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Theme.surface), "review-walk-\(level.rawValue)", 340, 2400)
             ReviewStore.deleteExplanations(key: key)
             ReviewStore.deleteReview(key: key)
             exit(0)
@@ -230,7 +233,7 @@ enum SelfTest {
             }
             print("[summary] \(c.writer.explanation?.summary ?? "-")")
             print("--- markdown ---\n" + ReviewWriter.markdown(review: r, game: c.game, side: .black, level: level, explanation: c.writer.explanation))
-            await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-ai-\(level.rawValue)", 340, 1100)
+            await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Theme.surface), "review-ai-\(level.rawValue)", 340, 1100)
             ReviewStore.deleteExplanations(key: key)
             ReviewStore.deleteReview(key: key)
             exit(0)
@@ -240,16 +243,16 @@ enum SelfTest {
             c.reviewLevel = level
             // Show Black's worst move on the board, so the move card and board badge appear.
             if let worst = r.moves.filter({ $0.side == .black }).max(by: { $0.drop < $1.drop }) { c.goTo(ply: worst.ply + 1) }
-            await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-\(level.rawValue)", 340, 1300)
+            await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Theme.surface), "review-\(level.rawValue)", 340, 1300)
         }
         // Reviewing White: Black's worst move is the opponent's error, worded as your chance.
         c.reviewSide = .white
         if let worst = r.moves.filter({ $0.side == .black }).max(by: { $0.drop < $1.drop }) { c.goTo(ply: worst.ply + 1) }
-        await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Color.white), "review-opponent", 340, 760)
+        await snap(ReviewTab(controller: c, reviewer: c.reviewer, writer: c.writer).background(Theme.surface), "review-opponent", 340, 760)
         c.reviewSide = .black
         c.goTo(ply: 31)   // after 16.Qb8+!!
         await snap(ContentView(controller: c), "review-window", 1200, 800)
-        await snap(MoveList(controller: c).background(Color.white), "review-movelist", 340, 300)
+        await snap(MoveList(controller: c).background(Theme.surface), "review-movelist", 340, 300)
         // Leave the user's saved level as it was.
         if let savedLevel { UserDefaults.standard.set(savedLevel, forKey: "reviewLevel") }
         else { UserDefaults.standard.removeObject(forKey: "reviewLevel") }
@@ -260,7 +263,7 @@ enum SelfTest {
     static func renderUI(_ c: GameController, dir: String) async {
         try? await Task.sleep(for: .milliseconds(600))   // engine name arrives after handshake
         func save<V: View>(_ v: V, _ name: String) {
-            let r = ImageRenderer(content: v.environment(\.colorScheme, .light).environment(\.displayScale, 2))
+            let r = ImageRenderer(content: v.environment(\.colorScheme, SelfTest.scheme).environment(\.displayScale, 2))
             r.scale = 2
             if let img = r.nsImage, let t = img.tiffRepresentation,
                let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) {
@@ -333,7 +336,7 @@ enum SelfTest {
         print("drill moves: \(c.game.sans.joined(separator: " "))")
         do {
             let w: CGFloat = 1200, h: CGFloat = 800
-            let host = NSHostingView(rootView: ContentView(controller: c).environment(\.colorScheme, .light))
+            let host = NSHostingView(rootView: ContentView(controller: c).environment(\.colorScheme, SelfTest.scheme))
             let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h),
                                styleMask: [.borderless], backing: .buffered, defer: false)
             win.contentView = host
@@ -357,7 +360,7 @@ enum SelfTest {
             c.settings.startText = pgn
             c.startNewGame()
             if let ply { c.goTo(ply: ply) }
-            let host = NSHostingView(rootView: SidePanel(controller: c).environment(\.colorScheme, .light))
+            let host = NSHostingView(rootView: SidePanel(controller: c).environment(\.colorScheme, SelfTest.scheme))
             let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 640),
                                styleMask: [.borderless], backing: .buffered, defer: false)
             win.contentView = host
@@ -382,7 +385,7 @@ enum SelfTest {
                 Figurines.text(sample, size: 14, enabled: true)
                 Figurines.text(sample, size: 14, enabled: false)
                 Figurines.text("Nc3 Bb7", size: 14, bold: true, enabled: true)
-            }.padding(10).background(Color.white).environment(\.colorScheme, .light)
+            }.padding(10).background(Color.white).environment(\.colorScheme, SelfTest.scheme)
             let r = ImageRenderer(content: v); r.scale = 3
             if let img = r.nsImage, let t = img.tiffRepresentation,
                let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) {
@@ -437,7 +440,7 @@ enum SelfTest {
             print("[\(tag)] ply \(c.shownPly), \(c.analyzer.lines.count) lines")
             for l in c.analyzer.lines { print("  \(l.scoreText)  d\(l.depth)  \(l.text(from: c.analyzer.position!))") }
             let r = ImageRenderer(content: SidePanel(controller: c).frame(width: 340, height: 560)
-                .environment(\.colorScheme, .light).environment(\.displayScale, 2))
+                .environment(\.colorScheme, SelfTest.scheme).environment(\.displayScale, 2))
             r.scale = 2
             if let img = r.nsImage, let t = img.tiffRepresentation,
                let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) {
@@ -506,6 +509,7 @@ enum SelfTest {
     }
 
     static func run(_ c: GameController, out: String) async {
+        NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         if let dir = ProcessInfo.processInfo.environment["CHESSPLAY_ARROWS_DIR"] {
             await renderArrows(c, dir: dir, tag: ProcessInfo.processInfo.environment["CHESSPLAY_ARROWS_TAG"] ?? "x")
             return
@@ -567,7 +571,7 @@ enum SelfTest {
             SidePanel(controller: c).frame(width: 340, height: 860)
         }
         .background(Color.white)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, SelfTest.scheme)
         .environment(\.displayScale, 2)
         let r = ImageRenderer(content: view)
         r.scale = 2
@@ -595,7 +599,7 @@ enum SelfTest {
             let r = ImageRenderer(content: HStack(spacing: 0) {
                 BoardPanel(controller: c).frame(width: 900, height: 860)
                 SidePanel(controller: c).frame(width: 340, height: 860)
-            }.background(Color.white).environment(\.colorScheme, .light))
+            }.background(Color.white).environment(\.colorScheme, SelfTest.scheme))
             if let img = r.nsImage, let t = img.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) {
                 try? png.write(to: URL(fileURLWithPath: browsePath))
             }

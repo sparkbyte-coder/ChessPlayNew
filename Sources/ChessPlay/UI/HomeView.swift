@@ -4,6 +4,7 @@ import ChessCore
 /// The Home screen: fills the window and holds every choice for a new game.
 /// Left column: the game (start position, side). Right column: Stockfish (strength, time, options).
 struct HomeView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var controller: GameController
 
     private let times: [(value: String, unit: String, ms: Int?)] = [
@@ -56,7 +57,7 @@ struct HomeView: View {
             // Always visible, however small the window.
             actionBar(ready: ready)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.canvas)
         .animation(.easeOut(duration: 0.18), value: controller.settings.startFrom)
         // A loaded position already says whose turn it is: default to playing that side.
         .onChange(of: toMove, initial: true) { _, side in
@@ -111,8 +112,8 @@ struct HomeView: View {
                 if !custom {
                     ColourTile(controller: controller, choice: .random) {
                         ZStack {
-                            PieceView(piece: Piece(.king, .white), size: 34).offset(x: -9)
-                            PieceView(piece: Piece(.king, .black), size: 34).offset(x: 9)
+                            PieceView(piece: Piece(.king, .white), size: 34, icon: true).offset(x: -9)
+                            PieceView(piece: Piece(.king, .black), size: 34, icon: true).offset(x: 9)
                         }
                         .frame(height: 40)
                     }
@@ -189,7 +190,7 @@ struct HomeView: View {
             }
         }
         .frame(height: 96)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
@@ -343,6 +344,8 @@ struct HomeView: View {
             }
             .padding(.horizontal, 24).padding(.vertical, 12)
         }
-        .background(.bar)
+        .background {
+            if colorScheme == .dark { Theme.darkBar } else { Rectangle().fill(.bar) }
+        }
     }
 }

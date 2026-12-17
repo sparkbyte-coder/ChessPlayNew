@@ -139,8 +139,9 @@ struct SideToMoveMarker: View {
     let size: CGFloat
     var body: some View {
         Circle()
-            .fill(side == .white ? Color.clear : Color(hex: 0x2A2A2A))
-            .overlay(Circle().stroke(Color(hex: 0x6E6E6E), lineWidth: 1.5))
+            // Solid light and dark discs, so both read the same on light and dark backgrounds.
+            .fill(side == .white ? Color(hex: 0xF4F2EE) : Color(hex: 0x2A2A2A))
+            .overlay(Circle().strokeBorder(Color(hex: 0x6E6E6E), lineWidth: 1))
             .frame(width: size, height: size)
             .help(side == .white ? "White to move" : "Black to move")
     }
