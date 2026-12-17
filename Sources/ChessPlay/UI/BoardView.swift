@@ -242,15 +242,17 @@ struct PieceView: View {
     let piece: Piece
     let size: CGFloat
     @Environment(\.displayScale) private var scale
+    @AppStorage(GameAssets.sharpnessKey) private var sharpness: Double = GameAssets.defaultSharpness
+    @AppStorage(GameAssets.shadowKey) private var shadow: Double = GameAssets.defaultShadow
 
     var body: some View {
-        if let img = GameAssets.shared.pieceImage(piece, squarePoints: size, scale: scale) {
+        if let img = GameAssets.shared.pieceImage(piece, squarePoints: size, scale: scale, sharpness: sharpness.rounded()) {
             // Shown at its native pixel size: no further scaling by SwiftUI.
             Image(nsImage: img)
                 .interpolation(.none)
                 .frame(width: size, height: size)
                 // Soft drop shadow down-right (~10 px reach at 90 px squares).
-                .shadow(color: .black.opacity(0.34), radius: size * 0.05, x: size * 0.025, y: size * 0.035)
+                .shadow(color: .black.opacity(shadow / 100), radius: size * 0.05, x: size * 0.025, y: size * 0.035)
         } else {
             // Fallback when the piece files are missing.
             Text(Self.glyph(piece.kind))

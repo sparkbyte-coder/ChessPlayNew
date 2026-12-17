@@ -8,6 +8,8 @@ struct SettingsView: View {
         TabView {
             AISettingsPane(model: model)
                 .tabItem { Label("AI", systemImage: "sparkles") }
+            PieceLookPane()
+                .tabItem { Label("Pieces", systemImage: "checkerboard.rectangle") }
         }
         .frame(width: 540)
     }
@@ -252,6 +254,38 @@ struct AISettingsPane: View {
             Label(message, systemImage: "xmark.octagon.fill")
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Piece look: sharpness (contrast) and shadow, applied live to the board.
+struct PieceLookPane: View {
+    @AppStorage(GameAssets.sharpnessKey) private var sharpness: Double = GameAssets.defaultSharpness
+    @AppStorage(GameAssets.shadowKey) private var shadow: Double = GameAssets.defaultShadow
+
+    var body: some View {
+        Form {
+            Section("Piece look") {
+                row("Sharpness", value: $sharpness, note: "0 = soft ivory and charcoal, 100 = pure white and black. Default 40.")
+                row("Shadow", value: $shadow, note: "0 = no shadow, 100 = darkest. Default 43.")
+                Button("Restore Defaults") { sharpness = GameAssets.defaultSharpness; shadow = GameAssets.defaultShadow }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460)
+    }
+
+    private func row(_ title: String, value: Binding<Double>, note: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Slider(value: value, in: 0...100, step: 1)
+                Text("\(Int(value.wrappedValue))")
+                    .monospacedDigit()
+                    .frame(width: 36, alignment: .trailing)
+                    .font(.body.bold())
+            }
+            Text(note).font(.caption).foregroundStyle(.secondary)
         }
     }
 }

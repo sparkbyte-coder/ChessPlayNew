@@ -120,7 +120,7 @@ Free and open source under the [GPL-3.0](LICENSE). Everything bundled is open: S
 - The copy menu is also in the control bar (📄 icon).
 
 ### Look and feel
-- The standard **Cburnett** pieces (the set Wikipedia and lichess use), recoloured softer: ivory `#F3EFE6` and charcoal `#383838` instead of pure white and black, each with a soft drop shadow down-right.
+- The standard **Cburnett** pieces (the set Wikipedia and lichess use), with a soft drop shadow down-right. **Settings ▸ Pieces** (⌘,) has two sliders that update the board live: **Sharpness** blends from soft ivory `#F3EFE6` / charcoal `#383838` (0) to pure white and black (100), default 40; **Shadow** sets the shadow strength, default 43.
 - A soft grey-blue board (light `#E8E4DD`, dark `#949EA9`), rounded, with a wide soft shadow, and coordinates outside the board (`A–H`, `1–8`).
 - **Last move marking** (Game ▸ Last Move):
   - **Highlight Squares** (default): the from and to squares get `#FFFF33` at 50% opacity, shown instantly. A click-selected square uses the same yellow; nothing is highlighted while you drag.
